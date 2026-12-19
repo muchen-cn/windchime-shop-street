@@ -7,7 +7,7 @@
 
 输出：
     dist/风铃商店街_Demo.html
-    14 张素材会以无损 WebP 的 base64 形式内嵌进 HTML，约 37.6 MB，断网也能玩。
+    15 张素材会以无损 WebP 的 base64 形式内嵌进 HTML，约 40.4 MB，断网也能玩。
 """
 from pathlib import Path
 import base64
@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "index.html"
 ASSETS = ROOT / "assets"
 OUT = ROOT / "dist" / "风铃商店街_Demo.html"
+EXPECT = 15  # 14 张原有素材 + 1 张麦香小屋面包价目表
 
 
 def main():
@@ -32,7 +33,7 @@ def main():
         uri = "data:image/webp;base64," + base64.b64encode(webp.read_bytes()).decode("ascii")
         html = html.replace(needle, '"' + uri + '"')
         embedded += 1
-    assert embedded == 14, "期望内嵌 14 张素材，实际 %d 张，请确认 assets/ 是否完整" % embedded
+    assert embedded == EXPECT, "期望内嵌 %d 张素材，实际 %d 张，请确认 assets/ 是否完整" % (EXPECT, embedded)
     assert '"assets/' not in html, "还有没内嵌的 assets/ 引用"
 
     OUT.parent.mkdir(exist_ok=True)

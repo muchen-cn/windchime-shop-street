@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""重新下载 14 张原始美术图（AI 生成的 PNG），并无损转成 assets/*.webp。
+"""重新下载 15 张原始美术图（AI 生成的 PNG），并无损转成 assets/*.webp。
 
 仓库里的 assets/ 已经生成好了，平时不需要跑这个脚本。
 只有在素材缺失、损坏，或者想恢复原始素材时才用：
@@ -25,7 +25,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 
-# 文件名 -> 原图地址（AI 生成的无字原图 PNG）
+# 文件名 -> 原图地址（AI 生成的原图 PNG）
 SOURCES = {
     # 场景：街景（3:4 竖版）+ 四间屋内景（4:3 横版）
     "street":        "https://aka.doubaocdn.com/s/461hEyYwuz",
@@ -44,6 +44,8 @@ SOURCES = {
     "char_linglan":  "https://aka.doubaocdn.com/s/z2o2tU2V31",
     "char_zhiye":    "https://aka.doubaocdn.com/s/4mu2P7eKcm",
     "char_dingdang": "https://aka.doubaocdn.com/s/ufX1WqaK2V",
+    # 麦香小屋的面包价目表（竖版 3:4，交互浮层弹出）
+    "menu_bakery":   "https://aka.doubaocdn.com/s/DiG4zw5HxP",
 }
 
 # 需要保留透明通道（alpha）的立绘

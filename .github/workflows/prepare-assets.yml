@@ -45,6 +45,8 @@ jobs:
           if [ -n "$(git status --porcelain assets)" ]; then
             git add assets
             git commit -m "chore: 自动生成美术素材 assets/（无损 WebP）"
+            # 任务跑着的这几分钟里 main 可能有新提交，先变基再推，避免被拒
+            git pull --rebase origin "${GITHUB_REF_NAME:-main}"
             git push
           else
             echo "assets 已是最新，无需提交"

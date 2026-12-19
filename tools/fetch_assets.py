@@ -3,16 +3,22 @@
 """重新下载 14 张原始美术图（AI 生成的 PNG），并无损转成 assets/*.webp。
 
 仓库里的 assets/ 已经生成好了，平时不需要跑这个脚本。
-只有在素材缺失、损坏或者想恢复原始素材时才用：
+只有在素材缺失、损坏，或者想恢复原始素材时才用：
 
     pip install pillow
     python tools/fetch_assets.py
 
-说明：转为无损 WebP（lossless），不缩小分辨率；角色立绘保留透明通道。
+说明：
+- 下载带自动重试（每次间隔递增），并发 4 个连接，不会一张卡住拖垮全部；
+- 转为无损 WebP（lossless），不缩小分辨率；角色立绘保留透明通道；
+- 失败时会打印 `::error::` 开头的诊断信息（GitHub Actions 里会直接显示成红色注解）。
 """
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from urllib.request import Request, urlopen
-from io import BytesIO
+import sys
+import time
 
 from PIL import Image
 
@@ -43,21 +49,74 @@ SOURCES = {
 # 需要保留透明通道（alpha）的立绘
 ALPHA = {"char_player", "char_amai", "char_linglan", "char_zhiye", "char_dingdang"}
 
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+
+
+def note_error(msg):
+    print("::error::" + msg, flush=True)
+
+
+def fetch(name, url, tries=3, timeout=90):
+    """下载一张原图，失败自动重试；返回原始字节。"""
+    last = None
+    for k in range(1, tries + 1):
+        t0 = time.time()
+        try:
+            req = Request(url, headers={
+                "User-Agent": UA,
+                "Accept": "image/png,image/webp,image/*;q=0.8,*/*;q=0.5",
+            })
+            with urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+            if len(raw) < 1024:
+                raise ValueError("响应只有 %d 字节，不像一张图片" % len(raw))
+            print("  下载 %-14s 第%d次  %.2f MB  %.1fs" % (name, k, len(raw) / 1e6, time.time() - t0), flush=True)
+            return raw
+        except Exception as e:  # noqa: BLE001
+            last = e
+            note_error("下载失败 %s（第 %d/%d 次）：%r" % (name, k, tries, e))
+            if k < tries:
+                time.sleep(3 * k)
+    raise RuntimeError("%s 下载失败：%r" % (name, last))
+
+
+def to_webp(name, raw):
+    """无损转 WebP（不缩小尺寸）；立绘保留透明通道。"""
+    im = Image.open(BytesIO(raw))
+    keep_alpha = name in ALPHA
+    im = im.convert("RGBA" if keep_alpha else "RGB")
+    out = ASSETS / (name + ".webp")
+    kw = {"lossless": True, "quality": 100, "method": 6}
+    if keep_alpha:
+        kw["exact"] = True
+    im.save(out, "WEBP", **kw)
+    print("  转码 %-14s %4dx%-4d  ->  %-18s %.2f MB" % (name, im.size[0], im.size[1], out.name, out.stat().st_size / 1e6), flush=True)
+
 
 def main():
     ASSETS.mkdir(exist_ok=True)
-    for name, url in SOURCES.items():
-        req = Request(url, headers={"User-Agent": "Mozilla/5.0 windchime-shop-street"})
-        raw = urlopen(req, timeout=120).read()
-        im = Image.open(BytesIO(raw))
-        keep_alpha = name in ALPHA
-        im = im.convert("RGBA" if keep_alpha else "RGB")
-        out = ASSETS / (name + ".webp")
-        if keep_alpha:
-            im.save(out, "WEBP", lossless=True, quality=100, method=6, exact=True)
-        else:
-            im.save(out, "WEBP", lossless=True, quality=100, method=6)
-        print("%-14s %4dx%-4d  ->  %-18s %.2f MB" % (name, im.size[0], im.size[1], out.name, out.stat().st_size / 1e6))
+    print("开始下载 %d 张原图…" % len(SOURCES), flush=True)
+    raws = {}
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {name: pool.submit(fetch, name, url) for name, url in SOURCES.items()}
+            for name, fut in futs.items():
+                raws[name] = fut.result()
+    except Exception as e:  # noqa: BLE001
+        note_error("下载阶段失败：%r" % (e,))
+        sys.exit(1)
+
+    print("下载完成，开始转无损 WebP…", flush=True)
+    try:
+        for name, raw in raws.items():
+            to_webp(name, raw)
+    except Exception as e:  # noqa: BLE001
+        note_error("转码阶段失败：%r" % (e,))
+        sys.exit(1)
+
+    total = sum(p.stat().st_size for p in ASSETS.glob("*.webp"))
+    print("全部完成：%d 张，共 %.2f MB" % (len(list(ASSETS.glob("*.webp"))), total / 1e6), flush=True)
 
 
 if __name__ == "__main__":

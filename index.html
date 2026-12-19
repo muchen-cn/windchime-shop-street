@@ -12,17 +12,18 @@
    文件分区导航
      CSS  →  ① 主题变量与基础        ⑥ NPC
              ② 舞台                  ⑦ HUD：店名标签 / 出门按钮 / 提示条 / 轻提示
-             ③ 环境粒子层            ⑧ 对话框
+             ③ 环境粒子层            ⑧ 对话框（含「看价目表」选项按钮）
              ④ 主角与走路尘土        ⑨ 场景切换幕布
              ⑤ 店名招牌              ⑩ 封面
+                                     ⑪ 面包价目表浮层
 
      HTML →  舞台 #stage：背景图 / 粒子层 #amb / 动态层 #fx（招牌 & NPC 由 JS 生成）
                           / 主角 #player / HUD / 对话框 / 转场幕布
-             封面 #cover
+             面包价目表浮层 #menuModal / 封面 #cover
 
      JS   →  ① 文案表（改台词、店名、提示语只动这一块）
              ② 美术素材路径 + 角色立绘比例
-             ③ 场景几何（可走范围 / 招牌坐标 / 门口触发圈 / NPC 站位 / 氛围粒子配置）
+             ③ 场景几何（可走范围 / 招牌坐标 / 门口触发圈 / NPC 站位 / 面包柜台区 / 氛围粒子配置）
              ④ 游戏引擎
                 4.1  状态与 DOM 引用          4.7  进出门转场
                 4.2  场景加载与渲染           4.8  对话系统
@@ -238,7 +239,7 @@
     position:absolute; z-index:45; left:50%; bottom:2.4%; transform:translateX(-50%);
     background: rgba(255,249,236,.97); border:2px solid var(--line); border-radius:999px;
     padding:.42em 1.25em; font-size: clamp(13px, 1.05vmin + 10px, 20px); color:#5b3d26;
-    white-space:nowrap; box-shadow:0 8px 20px rgba(70,40,15,.25); cursor:pointer;
+    white-space:nowrap; box-shadow: 0 8px 20px rgba(70,40,15,.25); cursor:pointer;
     animation: promptFloat 1.35s ease-in-out infinite alternate;
   }
   .prompt .kbd{
@@ -282,6 +283,17 @@
     animation: floaty 1s ease-in-out infinite alternate; padding-bottom:.2em;
   }
   .dialog.typing .dlg-next{opacity:0;}
+  /* 对话选项按钮（目前只有麦香小屋的「看价目表」） */
+  .dlg-opts{display:flex; flex-wrap:wrap; gap:.55em; margin-top:.45em;}
+  .dlg-opts.hidden{display:none;}
+  .dlg-opt{
+    font-family:inherit; font-size: clamp(13px, .95vmin + 9px, 19px); color:#6b3a12;
+    background: linear-gradient(#fff8e8, #ffe7b8); border:2px solid #9c6a3c; border-radius:999px;
+    padding:.24em 1em; cursor:pointer; box-shadow:0 3px 0 #d9a86a;
+    transition: transform .1s, box-shadow .1s, background .15s;
+  }
+  .dlg-opt:hover{background: linear-gradient(#fffdf4, #ffefcf); transform:translateY(-1px);}
+  .dlg-opt:active{transform:translateY(2px); box-shadow:0 1px 0 #d9a86a;}
 
   /* ============ ⑨ 场景切换幕布 ============ */
   .curtain{position:absolute; inset:0; z-index:60; background:#f7e8cf; opacity:0; pointer-events:none; transition:opacity .26s ease;}
@@ -312,6 +324,30 @@
   @keyframes pulseGo{from{transform:translateY(0);}to{transform:translateY(-4px);}}
   .cover .tip{margin-top:1.2em; font-size: clamp(11px, .75vmin + 9px, 15px); color:#96714f; letter-spacing:.04em;}
   .cover .note{position:absolute; bottom:16px; left:0; right:0; font-size: clamp(11px, .7vmin + 8px, 14px); color:#a98d6c; letter-spacing:.08em;}
+
+  /* ============ ⑪ 面包价目表浮层（阿麦对话选项 / 走近面包柜台 都能呼唤出来） ============ */
+  .menu-modal{
+    position:fixed; inset:0; z-index:90; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1.1vmin;
+    background: rgba(46,28,12,.62); cursor:zoom-out; animation: menuFade .22s ease both;
+  }
+  .menu-modal.hidden{display:none;}
+  @keyframes menuFade{from{opacity:0;} to{opacity:1;}}
+  .menu-card{
+    position:relative; line-height:0; border-radius:16px;
+    box-shadow: 0 0 0 5px #fff4dd, 0 0 0 9px #b98a5d, 0 24px 60px rgba(20,10,0,.55);
+    animation: menuPop .28s cubic-bezier(.2,.9,.3,1.15) both; transform-origin:50% 60%;
+  }
+  @keyframes menuPop{from{opacity:0; transform:scale(.86) translateY(14px);} to{opacity:1; transform:none;}}
+  .menu-card img{display:block; max-width:min(92vw, 560px); max-height:84vh; width:auto; height:auto; border-radius:16px; pointer-events:none; user-select:none;}
+  .menu-close{
+    position:absolute; top:10px; right:10px; width: clamp(30px, 4.2vmin, 42px); height: clamp(30px, 4.2vmin, 42px);
+    border-radius:50%; border:2px solid #8f5d38; background: rgba(255,248,232,.95); color:#6b3a12;
+    font-family:inherit; font-size: clamp(18px, 2.2vmin, 26px); line-height:1;
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+    box-shadow:0 3px 10px rgba(40,20,5,.35); transition: transform .12s, background .12s;
+  }
+  .menu-close:hover{background:#fffdf6; transform:scale(1.08);}
+  .menu-tip{color:#ffe9c4; font-size: clamp(12px, .8vmin + 9px, 16px); letter-spacing:.12em; text-shadow:0 1px 3px rgba(0,0,0,.45);}
 </style>
 </head>
 <body>
@@ -339,18 +375,28 @@
   <div id="prompt" class="prompt hidden"></div>
   <div id="toast" class="toast"></div>
 
-  <!-- 对话框：头像 + 名字/身份 + 打字机台词 -->
+  <!-- 对话框：头像 + 名字/身份 + 打字机台词 +（麦香小屋）看价目表选项 -->
   <div id="dialog" class="dialog hidden">
     <div class="dlg-avatar"><img id="dlgAvatar" alt=""></div>
     <div class="dlg-body">
       <div class="dlg-name"><span id="dlgName"></span><span class="dlg-role" id="dlgRole"></span></div>
       <div class="dlg-text" id="dlgText"></div>
+      <div class="dlg-opts hidden" id="dlgOpts"><button class="dlg-opt" id="btnMenu" type="button">🥐 看价目表</button></div>
     </div>
     <div class="dlg-next">▾</div>
   </div>
 
   <!-- 进出屋转场幕布 -->
   <div id="curtain" class="curtain"></div>
+</div>
+
+<!-- ==================== 面包价目表浮层（点任意处 / 按 Esc 关闭） ==================== -->
+<div id="menuModal" class="menu-modal hidden" role="dialog" aria-label="面包价目表">
+  <div class="menu-card">
+    <img id="menuImg" alt="麦香小屋面包价目表" draggable="false">
+    <button class="menu-close" type="button" aria-label="关闭价目表">×</button>
+  </div>
+  <div class="menu-tip" id="menuTip">点任意处 / 按 Esc 关闭</div>
 </div>
 
 <!-- ==================== 封面 ==================== -->
@@ -376,6 +422,9 @@ const COPY = {
   hint: "顺着石板路，去敲敲店门吧 ✦",             // 开场小提示
   promptEnter: "进入",                             // 门口提示条：↑ 进入 · 店名
   promptExit: "出门 · 回到风铃商店街",             // 屋底出口提示条：↓ 出门 · 回到风铃商店街
+  menuOpen: "🥐 看价目表",                         // 阿麦对话里的选项按钮
+  menuPrompt: "看面包价目表",                      // 走近面包柜台时的底部提示条（按 E / 点击）
+  menuCloseTip: "点任意处 / 按 Esc 关闭",          // 价目表浮层底部小字
   placeholderDone: "（Demo 占位台词 · 可在文件顶部「文案表」里改成你自己的）",  // 聊完后的轻提示
   shops: {
     bakery: {
@@ -418,11 +467,12 @@ const COPY = {
 };
 
 /* ======================================================================
-   ② 美术素材（14 张，图片在 ./assets/ 目录，全部无损 WebP，角色立绘带透明底）
+   ② 美术素材（15 张，图片在 ./assets/ 目录，全部无损 WebP，角色立绘带透明底）
    ----------------------------------------------------------------------
    street / bakery / flower / book / shop  五张场景图
    npc_*   四位 NPC 的圆形头像（对话框里用）
    char_*  主角与四位 NPC 的全身立绘（透明底，在场景里站着）
+   menu_bakery  麦香小屋的面包价目表（竖版 3:4，交互时以浮层弹出）
    · 想重新下载原图：python tools/fetch_assets.py
    · 想内嵌成单文件：python tools/build_singlefile.py
    ====================================================================== */
@@ -440,7 +490,8 @@ const ART = {
   char_amai:     "assets/char_amai.webp",
   char_linglan:  "assets/char_linglan.webp",
   char_zhiye:    "assets/char_zhiye.webp",
-  char_dingdang: "assets/char_dingdang.webp"
+  char_dingdang: "assets/char_dingdang.webp",
+  menu_bakery:   "assets/menu_bakery.webp"
 };
 const NPC_AVATAR = { bakery:"npc_amai", flower:"npc_linglan", book:"npc_zhiye", shop:"npc_dingdang" };
 /* 屋里站着的全身立绘：iw = 立绘宽度（舞台宽的%），off = 透明底边距补偿（对齐脚底） */
@@ -461,6 +512,7 @@ const PLAYER_CHAR = {
    ----------------------------------------------------------------------
    street：circles 可走圆 / signs 店名招牌位置 / doors 门口触发圈
    房间  ：rects 可走矩形 / npc NPC 站位的脚底坐标
+   counter（仅麦香小屋）：面包柜台前的触发矩形，走进去就能呼唤价目表
    EXIT_ZONE：房间里走到下方中间这块区域就能出门
    AMBIENT  ：各场景的氛围粒子（种类 / 数量 / 颜色 / 分布范围）
    ====================================================================== */
@@ -491,8 +543,10 @@ const SCENES = {
   },
   bakery: {
     kind: "room", w: 1773, h: 1330, bg: "bakery", speed: 520,
-    start: { x: 887, y: 1060 },
+    start: { x: 887, y: 1175 },          // 站在门口（柜台区外），往里走一步就靠近柜台
     rects: [[426,1011,1667,1250],[1099,732,1667,1037]],
+    /* 面包柜台前的触发区：x1~x2、y1~y2（走到玻璃展示柜前就出「看价目表」提示） */
+    counter: { x1: 470, x2: 1080, y1: 1005, y2: 1150 },
     npc: { x: 1294, y: 851 }
   },
   flower: {
@@ -529,7 +583,7 @@ const AMBIENT = {
    ④ 游戏引擎（原生 JS，没有任何第三方依赖）
    ----------------------------------------------------------------------
    4.1  状态与 DOM 引用                 4.7  进出门转场
-   4.2  场景加载与渲染                  4.8  对话系统（打字机 + 翻页）
+   4.2  场景加载与渲染                  4.8  对话系统（打字机 + 翻页）· 价目表浮层
    4.3  氛围粒子                        4.9  主循环（移动 → 触发 → 靠近检测）
    4.4  走路尘土                        4.10 输入（键盘 / 鼠标 / 触屏）
    4.5  可行走判断                      4.11 启动与调试入口
@@ -541,6 +595,8 @@ const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), bg = $("#bg"), fx = $("#fx"), playerEl = $("#player"), ambEl = $("#amb"), playerImg = $("#playerImg");
 const hudTitle = $("#hudTitle"), btnExit = $("#btnExit"), promptEl = $("#prompt");
 const dialogEl = $("#dialog"), dlgAvatar = $("#dlgAvatar"), dlgName = $("#dlgName"), dlgRole = $("#dlgRole"), dlgText = $("#dlgText");
+const dlgOpts = $("#dlgOpts"), btnMenu = $("#btnMenu");
+const menuEl = $("#menuModal"), menuImg = $("#menuImg"), menuTip = $("#menuTip");
 const curtain = $("#curtain"), cover = $("#cover"), toastEl = $("#toast");
 
 let sceneId = "street";
@@ -553,6 +609,8 @@ let pendingEnter = null;   // 点了门口后，走到就自动进
 let pendingExit = false;
 let currentDoor = null;
 let inExitZone = false;
+let inCounterZone = false; // 麦香小屋里：是否站在面包柜台前
+let menuOpen = false;      // 面包价目表浮层是否打开
 let transitioning = false;
 let started = false;
 let keys = new Set();
@@ -666,6 +724,7 @@ function loadScene(id, spawn) {
   const st = spawn || scene.start;
   player.x = st.x; player.y = st.y;
   moveTarget = null; pendingEnter = null; pendingExit = false; currentDoor = null; inExitZone = false;
+  inCounterZone = false; menuOpen = false; menuEl.classList.add("hidden");
   walking = false; walkDir = { x: 0, y: 0 };
   hidePrompt();
   placePlayer();
@@ -780,6 +839,7 @@ function openDialog(shop) {
   dlgName.textContent = c.npc;
   dlgRole.textContent = "· " + c.role;
   dialogEl.classList.remove("hidden");
+  dlgOpts.classList.toggle("hidden", shop !== "bakery");   // 「看价目表」选项只在麦香小屋出现
   hidePrompt();
   moveTarget = null; pendingEnter = null; pendingExit = false;
   const npcEl = fx.querySelector('.npc[data-shop="' + shop + '"]');
@@ -805,13 +865,28 @@ function closeDialog(silent) {
   dlg.open = false; dlg.typing = false;
   dialogEl.classList.add("hidden");
   dialogEl.classList.remove("typing");
+  dlgOpts.classList.add("hidden");
   fx.querySelectorAll(".npc.talking").forEach(n => n.classList.remove("talking"));
   if (!silent) toast(COPY.placeholderDone, 2600);
 }
 
+/* ---------- 4.8 附：面包价目表浮层（阿麦对话选项 / 走近面包柜台 都能呼唤） ---------- */
+function openMenu() {
+  if (menuOpen || transitioning) return;
+  menuOpen = true;
+  menuEl.classList.remove("hidden");
+  hidePrompt();
+  moveTarget = null; pendingEnter = null; pendingExit = false;
+}
+function closeMenu() {
+  if (!menuOpen) return;
+  menuOpen = false;
+  menuEl.classList.add("hidden");
+}
+
 /* ---------- 4.9 主循环：移动 → 触发 → 靠近检测 ---------- */
 function update(dt) {
-  if (!started || transitioning || dlg.open) {
+  if (!started || transitioning || dlg.open || menuOpen) {
     if (walking) { walking = false; walkDir = { x: 0, y: 0 }; placePlayer(); }
     return;
   }
@@ -868,13 +943,18 @@ function update(dt) {
     } else {
       hidePrompt();
     }
-    inExitZone = false; pendingExit = false;
+    inExitZone = false; pendingExit = false; inCounterZone = false;
   } else {
     const ez = EXIT_ZONE;
     inExitZone = (player.y >= ez.y && Math.abs(player.x - ez.cx) <= ez.half);
+    // 麦香小屋：站在玻璃面包柜台前 → 可呼唤价目表
+    const cz = (sceneId === "bakery") ? scene.counter : null;
+    inCounterZone = !!cz && player.x >= cz.x1 && player.x <= cz.x2 && player.y >= cz.y1 && player.y <= cz.y2;
     if (inExitZone) {
       if (pendingExit) { exitRoom(); return; }
       showPrompt('<span class="kbd">↓</span> ' + COPY.promptExit);
+    } else if (inCounterZone) {
+      showPrompt('<span class="kbd">E</span> ' + COPY.menuPrompt);
     } else {
       hidePrompt();
     }
@@ -897,15 +977,19 @@ function loop(ts) {
 
 /* ---------- 4.10 输入：键盘 / 鼠标 / 触屏 ---------- */
 function promptAction() {
-  if (dlg.open) return;
+  if (dlg.open || menuOpen) return;
   if (scene.kind === "street" && currentDoor) enterRoom(currentDoor.shop);
   else if (scene.kind === "room" && inExitZone) exitRoom();
+  else if (scene.kind === "room" && inCounterZone) openMenu();
 }
 promptEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); promptAction(); });
 btnExit.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); exitRoom(); });
+btnMenu.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); openMenu(); });
+menuEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); closeMenu(); });
 
 stage.addEventListener("pointerdown", (e) => {
   if (!started) return;
+  if (menuOpen) return;
   if (dlg.open) { advanceDialog(); return; }
   if (transitioning) return;
   const t = e.target;
@@ -950,12 +1034,17 @@ window.addEventListener("keydown", (e) => {
     if (key === "enter" || key === " " || key === "arrowup") startGame();
     return;
   }
+  if (menuOpen) {
+    if (key === "escape" || key === "e" || key === " " || key === "enter") closeMenu();
+    return;
+  }
   if (dlg.open) {
     if (key === " " || key === "enter") advanceDialog();
     if (key === "escape") closeDialog();
     return;
   }
   if (key === "escape" && scene.kind === "room") { exitRoom(); return; }
+  if (key === "e" && scene.kind === "room" && inCounterZone && !inExitZone) { openMenu(); return; }
   if ((key === "arrowup" || key === "w" || key === "enter") && scene.kind === "street" && currentDoor) { enterRoom(currentDoor.shop); return; }
   if ((key === "arrowdown" || key === "s") && scene.kind === "room" && inExitZone) { exitRoom(); return; }
   if (key === " " || key === "enter") {
@@ -981,6 +1070,9 @@ function startGame() {
 /* ---------- 4.11 启动与调试入口 ---------- */
 bg.src = ART.street;
 playerImg.src = ART.char_player;
+menuImg.src = ART.menu_bakery;
+menuTip.textContent = COPY.menuCloseTip;
+btnMenu.textContent = COPY.menuOpen;
 applyStageShape();
 placePlayer();
 requestAnimationFrame(loop);
@@ -991,6 +1083,7 @@ requestAnimationFrame(loop);
      ?skip=1&at=bakery                    直接站到某间店门口（bakery / flower / book / shop）
      ?skip=1&room=bakery                  直接进屋
      ?skip=1&room=bakery&dialog=1&full=1  进屋并打开对话、显示完整第一句
+     ?skip=1&room=bakery&menu=1           进屋并直接打开面包价目表浮层
 */
 (function debugBoot(){
   const q = new URLSearchParams(location.search);
@@ -1011,6 +1104,7 @@ requestAnimationFrame(loop);
     }
     const wk = q.get("walk");
     if (wk) window.dispatchEvent(new KeyboardEvent("keydown", { key: wk }));
+    if (q.get("menu") === "1") openMenu();
   }
 })();
 </script>

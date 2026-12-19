@@ -91,33 +91,154 @@
     50%{transform:scale(1) rotate(45deg); opacity:.95;}
   }
 
-  /* ============ ④ 主角与走路尘土（呼吸 / 摇步 / 踩尘动效） ============ */
+  /* ============ ④ 主角与走路尘土（呼吸 / 迈腿走路 / 小碎步转身 / 踩尘动效） ============ */
   #player{
     position:absolute; z-index:25; width:var(--iw, 12.7%);
     left:50%; top:80%; transform:translate(-50%,-100%);
     pointer-events:none; will-change:left,top;
-    --fx:1; --ds:1;
+    --fx:1; --ds:1; --lean:0deg;
   }
-  #player img{display:block; width:100%; height:auto; transform:translateY(var(--off, 4.46%)); pointer-events:none; user-select:none;}
   #player .p-shadow{
     position:absolute; left:50%; bottom:0; width:58%; aspect-ratio:3.3 / 1; transform:translate(-50%,50%);
     background:radial-gradient(ellipse at center, rgba(58,36,16,.42) 0%, rgba(58,36,16,.24) 45%, rgba(58,36,16,0) 72%);
     border-radius:50%; filter:blur(.6px);
   }
-  #player.walking .p-shadow{animation:shadowStep .32s infinite alternate ease-in-out;}
+  #player.walking .p-shadow{animation:shadowStep .22s infinite alternate ease-in-out;}
   @keyframes shadowStep{from{transform:translate(-50%,50%) scale(1.06,.94); opacity:.82;}to{transform:translate(-50%,50%) scale(.9); opacity:1;}}
-  #player .flip{transform-origin:50% 100%; transform:scaleX(var(--fx)) scale(var(--ds)); transition:transform .22s ease;}
+  #player .flip{transform-origin:50% 100%; transform:scaleX(var(--fx)) rotate(var(--lean)) scale(var(--ds)); transition:transform .22s ease;}
   #player.face-left{--fx:-1;}
   #player.walk-up{--ds:.93;}
   #player.walk-down{--ds:1.035;}
+  #player.turning .flip{transition:none;}          /* 转身中点要瞬间换面，不能拖出重影 */
+  #player .turn{transform-origin:50% 100%;}
+  #player.turning .turn{animation:turnShuffle .36s ease-in-out both;}  /* 小碎步转身：收脚 → 踮步 → 换面 → 落步回弹 */
+
+  /* —— 主角纸偶骨架：同一张立绘裁成「身体 + 左右腿（小腿/靴子）」几层；腿根藏在短裤下摆里，绕髋关节摆动 —— */
+  #player .rig{position:relative; width:100%; aspect-ratio:1330 / 1773; transform:translateY(var(--off, 4.46%));}
+  #player .rig img{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; user-select:none;}
+  /* 身体层：短裤下摆（y≈1328/1773）以上，盖在腿根上遮住接缝 */
+  #player .rig-body{z-index:3; clip-path:polygon(0 0, 100% 0, 100% 74.90%, 0 74.90%);}
+  #player .leg{position:absolute; inset:0; z-index:1; transform-origin:var(--hipx) 75.01%; will-change:transform;}
+  #player .leg-l{--hipx:42.71%; --ankx:43.98%;}
+  #player .leg-r{--hipx:54.59%; --ankx:56.77%;}
+  /* 大腿+小腿：短裤下摆一直到靴口，右边界顺着两腿之间的空隙走，不会切到另一条腿 */
+  #player .leg-l .leg-img{clip-path:polygon(0 74.73%, 46.69% 74.73%, 46.92% 75.35%, 49.02% 76.03%, 49.25% 81.9%, 0 81.9%);}
+  #player .leg-r .leg-img{clip-path:polygon(46.47% 74.73%, 100% 74.73%, 100% 82%, 49.40% 82%, 49.40% 82.06%, 49.10% 76.14%, 47.07% 75.41%);}
+  /* 靴子单独一层，绕脚踝做反向补偿：腿摆得再大，鞋底也基本保持平贴地面 */
+  #player .boot{z-index:2; transform-origin:var(--ankx) 83.3%;}
+  #player .leg-l .boot{clip-path:polygon(0 81.55%, 49.25% 81.55%, 49.25% 100%, 0 100%);}
+  #player .leg-r .boot{clip-path:polygon(49.40% 81.55%, 100% 81.55%, 100% 100%, 49.40% 100%);}
+
   #player .idle{transform-origin:50% 100%; animation:idleBreath 2.8s ease-in-out infinite;}
   #player.walking .idle{animation:none;}
   #player .bob{transform-origin:50% 100%;}
-  #player.walking .bob{animation:walkBob .32s infinite alternate ease-in-out;}
+  /* 走路：每 0.44s 一个完整步态周期（两步）——两腿触地时身体最低，过步时最高并左右轻晃 */
+  #player.walking .bob{animation:walkBob .44s ease-in-out infinite;}
   @keyframes idleBreath{0%,100%{transform:translateY(0) scaleY(1) rotate(0deg);}50%{transform:translateY(-.6%) scaleY(1.015) rotate(-.5deg);}}
   @keyframes walkBob{
-    from{transform:translateY(0) rotate(-2.6deg) scaleY(.98);}
-    to{transform:translateY(-4.2%) rotate(2.4deg) scaleY(1.03);}
+    0%,50%,100%{transform:translateY(.5%) rotate(0deg);}
+    25%{transform:translateY(-1.9%) rotate(1.3deg);}
+    75%{transform:translateY(-1.9%) rotate(-1.3deg);}
+  }
+  /* 走路：左右腿反相摆动。支撑腿贴着地面扫过（轻微下沉补偿），迈步腿抬脚跨出去 */
+  #player.walking .leg-l{animation:stepL .44s ease-in-out infinite;}
+  #player.walking .leg-r{animation:stepR .44s ease-in-out infinite;}
+  @keyframes stepL{
+    0%  {transform:translateY(.75%) rotate(17deg);}    /* 左脚在后，蹬地 */
+    12% {transform:translateY(-1.2%) rotate(9deg);}    /* 抬脚往前迈 */
+    25% {transform:translateY(-2.8%) rotate(0deg);}    /* 过步，脚抬到最高 */
+    37% {transform:translateY(-1.8%) rotate(-9deg);}
+    50% {transform:translateY(.75%) rotate(-17deg);}   /* 左脚在前，落地 */
+    62% {transform:translateY(.35%) rotate(-9deg);}    /* 支撑腿贴着地面扫回 */
+    75% {transform:translateY(0)     rotate(0deg);}
+    88% {transform:translateY(.35%) rotate(9deg);}
+    100%{transform:translateY(.75%) rotate(17deg);}
+  }
+  @keyframes stepR{
+    0%  {transform:translateY(.75%) rotate(-17deg);}   /* 右脚在前，落地 */
+    12% {transform:translateY(.35%) rotate(-9deg);}
+    25% {transform:translateY(0)     rotate(0deg);}
+    37% {transform:translateY(.35%) rotate(9deg);}
+    50% {transform:translateY(.75%) rotate(17deg);}    /* 右脚在后，蹬地 */
+    62% {transform:translateY(-1.2%) rotate(9deg);}    /* 抬脚往前迈 */
+    75% {transform:translateY(-2.8%) rotate(0deg);}    /* 过步，脚抬到最高 */
+    88% {transform:translateY(-1.8%) rotate(-9deg);}
+    100%{transform:translateY(.75%) rotate(-17deg);}
+  }
+  /* 靴子反向补偿（抵消约 70% 的腿摆角）：腿怎么摆，鞋底都基本平贴地面，不会整只脚跟着歪 */
+  #player.walking .leg-l .boot{animation:bootL .44s ease-in-out infinite;}
+  #player.walking .leg-r .boot{animation:bootR .44s ease-in-out infinite;}
+  @keyframes bootL{
+    0%  {transform:rotate(-11.9deg);}
+    12% {transform:rotate(-6.3deg);}
+    25% {transform:rotate(0deg);}
+    37% {transform:rotate(6.3deg);}
+    50% {transform:rotate(11.9deg);}
+    62% {transform:rotate(6.3deg);}
+    75% {transform:rotate(0deg);}
+    88% {transform:rotate(-6.3deg);}
+    100%{transform:rotate(-11.9deg);}
+  }
+  @keyframes bootR{
+    0%  {transform:rotate(11.9deg);}
+    12% {transform:rotate(6.3deg);}
+    25% {transform:rotate(0deg);}
+    37% {transform:rotate(-6.3deg);}
+    50% {transform:rotate(-11.9deg);}
+    62% {transform:rotate(-6.3deg);}
+    75% {transform:rotate(0deg);}
+    88% {transform:rotate(6.3deg);}
+    100%{transform:rotate(11.9deg);}
+  }
+  /* 小碎步转身：原地快速点两下脚，配合 .turn 的收脚 / 踮步 / 回弹 */
+  #player.turning .leg-l{animation:turnLegL .36s ease-in-out both;}
+  #player.turning .leg-r{animation:turnLegR .36s ease-in-out both;}
+  #player.turning .leg-l .boot{animation:bootTurnL .36s ease-in-out both;}
+  #player.turning .leg-r .boot{animation:bootTurnR .36s ease-in-out both;}
+  @keyframes bootTurnL{
+    0%  {transform:rotate(0deg);}
+    14% {transform:rotate(-4.9deg);}
+    32% {transform:rotate(4.9deg);}
+    50% {transform:rotate(-4.2deg);}
+    68% {transform:rotate(3.5deg);}
+    84% {transform:rotate(-1.4deg);}
+    100%{transform:rotate(0deg);}
+  }
+  @keyframes bootTurnR{
+    0%  {transform:rotate(0deg);}
+    14% {transform:rotate(4.9deg);}
+    32% {transform:rotate(-4.9deg);}
+    50% {transform:rotate(4.2deg);}
+    68% {transform:rotate(-3.5deg);}
+    84% {transform:rotate(1.4deg);}
+    100%{transform:rotate(0deg);}
+  }
+  @keyframes turnLegL{
+    0%  {transform:translateY(0) rotate(0deg);}
+    14% {transform:translateY(.9%) rotate(7deg);}
+    32% {transform:translateY(-2.4%) rotate(-7deg);}
+    50% {transform:translateY(.7%) rotate(6deg);}
+    68% {transform:translateY(-2%) rotate(-5deg);}
+    84% {transform:translateY(.5%) rotate(2deg);}
+    100%{transform:translateY(0) rotate(0deg);}
+  }
+  @keyframes turnLegR{
+    0%  {transform:translateY(0) rotate(0deg);}
+    14% {transform:translateY(.9%) rotate(-7deg);}
+    32% {transform:translateY(-2.4%) rotate(7deg);}
+    50% {transform:translateY(.7%) rotate(-6deg);}
+    68% {transform:translateY(-2%) rotate(5deg);}
+    84% {transform:translateY(.5%) rotate(-2deg);}
+    100%{transform:translateY(0) rotate(0deg);}
+  }
+  @keyframes turnShuffle{
+    0%  {transform:translate(0,0) scale(1,1) rotate(0deg);}
+    14% {transform:translate(0,.9%) scale(1.05,.95) rotate(-4deg);}       /* 收脚半蹲 */
+    32% {transform:translate(1.6%,-3%) scale(.92,1.06) rotate(-6.5deg);}  /* 踮起小碎步 */
+    50% {transform:translate(-.8%,-1.4%) scale(.86,1.03) rotate(0deg);}   /* 换面瞬间身体最窄 */
+    66% {transform:translate(-1.6%,.9%) scale(1.04,.96) rotate(6deg);}    /* 落步轻弹 */
+    82% {transform:translate(.4%,-1.2%) scale(1.015,1.008) rotate(-2.4deg);}
+    100%{transform:translate(0,0) scale(1,1) rotate(0deg);}
   }
   /* 走路的尘土小泡泡 */
   .puff{
@@ -239,12 +360,12 @@
     position:absolute; z-index:45; left:50%; bottom:2.4%; transform:translateX(-50%);
     background: rgba(255,249,236,.97); border:2px solid var(--line); border-radius:999px;
     padding:.42em 1.25em; font-size: clamp(13px, 1.05vmin + 10px, 20px); color:#5b3d26;
-    white-space:nowrap; box-shadow: 0 8px 20px rgba(70,40,15,.25); cursor:pointer;
+    white-space:nowrap; box-shadow:0 8px 20px rgba(70,40,15,.25); cursor:pointer;
     animation: promptFloat 1.35s ease-in-out infinite alternate;
   }
   .prompt .kbd{
     display:inline-block; min-width:1.5em; text-align:center; border:1.5px solid #a5744a; border-radius:6px;
-    padding:0 .3em; margin:0 .25em; font-size:.88em; background:#fffdf6; box-shadow:0 2px 0 #d9b48c;
+    padding:0 .3em; margin:0 .25em; font-size:.88em; background:#fffdf6; box-shadow: 0 2px 0 #d9b48c;
   }
   .prompt.hidden{display:none;}
   @keyframes promptFloat{from{transform:translateX(-50%) translateY(0);}to{transform:translateX(-50%) translateY(-5px);}}
@@ -361,12 +482,16 @@
   <!-- 动态层：店名招牌、NPC 立绘、走路尘土（JS 生成） -->
   <div id="fx"></div>
 
-  <!-- 主角：水彩立绘 + 影子；呼吸 / 摇步 / 翻身动效见 CSS ④ -->
+  <!-- 主角：水彩立绘（同一张图裁成 身体 + 左右腿 三层的纸偶骨架）+ 影子；动效见 CSS ④ -->
   <div id="player">
     <div class="p-shadow"></div>
-    <div class="flip"><div class="idle"><div class="bob">
-      <img id="playerImg" alt="" draggable="false">
-    </div></div></div>
+    <div class="flip"><div class="turn"><div class="idle"><div class="bob">
+      <div class="rig">
+        <div class="leg leg-l"><img class="leg-img" alt="" draggable="false"><img class="boot" alt="" draggable="false"></div>
+        <div class="leg leg-r"><img class="leg-img" alt="" draggable="false"><img class="boot" alt="" draggable="false"></div>
+        <img class="rig-body" id="playerImg" alt="" draggable="false">
+      </div>
+    </div></div></div></div>
   </div>
 
   <!-- HUD：店名标签 / 出门按钮 / 门口提示条 / 轻提示 -->
@@ -592,7 +717,7 @@ const AMBIENT = {
 
 /* ---------- 4.1 状态与 DOM 引用 ---------- */
 const $ = (s) => document.querySelector(s);
-const stage = $("#stage"), bg = $("#bg"), fx = $("#fx"), playerEl = $("#player"), ambEl = $("#amb"), playerImg = $("#playerImg");
+const stage = $("#stage"), bg = $("#bg"), fx = $("#fx"), playerEl = $("#player"), ambEl = $("#amb"), playerImg = $("#playerImg"), rigImgs = document.querySelectorAll("#player .rig img");
 const hudTitle = $("#hudTitle"), btnExit = $("#btnExit"), promptEl = $("#prompt");
 const dialogEl = $("#dialog"), dlgAvatar = $("#dlgAvatar"), dlgName = $("#dlgName"), dlgRole = $("#dlgRole"), dlgText = $("#dlgText");
 const dlgOpts = $("#dlgOpts"), btnMenu = $("#btnMenu");
@@ -602,7 +727,11 @@ const curtain = $("#curtain"), cover = $("#cover"), toastEl = $("#toast");
 let sceneId = "street";
 let scene = SCENES.street;
 let player = { x: scene.start.x, y: scene.start.y };
-let facingLeft = false;
+let facingLeft = false;    // 当前画面朝向（转身中点到才换）
+let facingTarget = false;  // 想朝向的方向（按键 / 寻路决定）
+let turning = false;       // 正在小碎步转身（.36s）
+let turnSwapped = false;   // 转身过没过中点（换面之前那半程走得慢一点，像在收脚）
+let turnMidTimer = null, turnEndTimer = null;
 let walking = false;
 let moveTarget = null;
 let pendingEnter = null;   // 点了门口后，走到就自动进
@@ -639,6 +768,43 @@ function placePlayer() {
   playerEl.classList.toggle("walking", walking);
   playerEl.classList.toggle("walk-up", walking && walkDir.y < -0.35);
   playerEl.classList.toggle("walk-down", walking && walkDir.y > 0.35);
+  // 往左右走时身体朝前进方向轻轻前倾（转身/停下自动回正）
+  const lean = (walking && Math.abs(walkDir.x) > 0.3) ? (Math.abs(walkDir.x) * 3.2).toFixed(2) + "deg" : "0deg";
+  playerEl.style.setProperty("--lean", lean);
+}
+
+/* ---------- 4.2 附：小碎步转身（0.36s：收脚半蹲 → 踮步换面 → 落步回弹） ---------- */
+function cancelTurn() {
+  clearTimeout(turnMidTimer); clearTimeout(turnEndTimer);
+  turning = false; turnSwapped = false;
+  playerEl.classList.remove("turning");
+}
+function startTurn(wantLeft) {
+  clearTimeout(turnMidTimer); clearTimeout(turnEndTimer);
+  if (transitioning) {          // 正在进出门就不做转身动画了，直接换面
+    facingLeft = wantLeft; cancelTurn(); placePlayer();
+    return;
+  }
+  turning = true; turnSwapped = false;
+  playerEl.classList.remove("turning");
+  void playerEl.offsetWidth;    // 连续变向时重新触发动画
+  playerEl.classList.add("turning");
+  spawnPuff();                  // 收脚带起一小团尘
+  turnMidTimer = setTimeout(() => {   // 中点（身体收得最窄的一瞬）换面
+    facingLeft = wantLeft; turnSwapped = true;
+    spawnPuff();
+    placePlayer();
+  }, 170);
+  turnEndTimer = setTimeout(() => {
+    turning = false; turnSwapped = false;
+    playerEl.classList.remove("turning");
+  }, 360);
+}
+function setFacing(wantLeft) {
+  if (wantLeft === facingTarget) return;
+  facingTarget = wantLeft;
+  if (wantLeft === facingLeft) { cancelTurn(); return; }   // 刚转一半又要转回去：直接取消
+  startTurn(wantLeft);
 }
 
 /* ---------- 4.3 氛围粒子（配置见 ③ AMBIENT） ---------- */
@@ -726,6 +892,7 @@ function loadScene(id, spawn) {
   moveTarget = null; pendingEnter = null; pendingExit = false; currentDoor = null; inExitZone = false;
   inCounterZone = false; menuOpen = false; menuEl.classList.add("hidden");
   walking = false; walkDir = { x: 0, y: 0 };
+  facingTarget = facingLeft; cancelTurn();
   hidePrompt();
   placePlayer();
   updateK();
@@ -803,7 +970,7 @@ function exitRoom() {
   curtain.classList.add("on");
   setTimeout(() => {
     loadScene("street", { x: door.returnX, y: door.returnY });
-    facingLeft = false;
+    facingLeft = false; facingTarget = false;
     curtain.classList.remove("on");
     setTimeout(() => { transitioning = false; }, 280);
   }, 260);
@@ -842,6 +1009,7 @@ function openDialog(shop) {
   dlgOpts.classList.toggle("hidden", shop !== "bakery");   // 「看价目表」选项只在麦香小屋出现
   hidePrompt();
   moveTarget = null; pendingEnter = null; pendingExit = false;
+  if (turning) { facingLeft = facingTarget; cancelTurn(); placePlayer(); }
   const npcEl = fx.querySelector('.npc[data-shop="' + shop + '"]');
   if (npcEl) npcEl.classList.add("talking");
   showLine();
@@ -909,10 +1077,11 @@ function update(dt) {
   }
 
   if (vx !== 0 || vy !== 0) {
-    if (vx < -0.05) facingLeft = true;
-    else if (vx > 0.05) facingLeft = false;
+    if (vx < -0.05) setFacing(true);
+    else if (vx > 0.05) setFacing(false);
 
-    const step = scene.speed * dt;
+    // 转身前半程先收脚小碎步，走得慢一点；换面之后恢复正常速度
+    const step = scene.speed * dt * (turning && !turnSwapped ? 0.35 : 1);
     const nx = player.x + vx * step;
     const ny = player.y + vy * step;
     if (canWalk(nx, ny)) { player.x = nx; player.y = ny; }
@@ -1069,7 +1238,7 @@ function startGame() {
 
 /* ---------- 4.11 启动与调试入口 ---------- */
 bg.src = ART.street;
-playerImg.src = ART.char_player;
+rigImgs.forEach(im => { im.src = ART.char_player; });   // 身体 + 左右腿 三层共用同一张立绘
 menuImg.src = ART.menu_bakery;
 menuTip.textContent = COPY.menuCloseTip;
 btnMenu.textContent = COPY.menuOpen;
@@ -1102,8 +1271,15 @@ requestAnimationFrame(loop);
       loadScene(room);
       if (q.get("dialog") === "1") { openDialog(room); if (q.get("full") === "1") { clearInterval(dlg.timer); dlg.typing=false; dialogEl.classList.remove("typing"); dlgText.textContent = dlg.lines[0]; } }
     }
+    const pose = parseFloat(q.get("pose"));
+    if (!isNaN(pose)) document.head.insertAdjacentHTML("beforeend", "<style>#player .turn,#player .bob,#player .idle,#player .leg,#player .boot{animation-play-state:paused!important;animation-delay:-" + pose + "s!important;}</style>");
     const wk = q.get("walk");
     if (wk) window.dispatchEvent(new KeyboardEvent("keydown", { key: wk }));
+    if (q.get("turn") === "1") {          // 冻在转身动画某一帧（配 &pose=秒）
+      facingLeft = !facingLeft; facingTarget = facingLeft;
+      playerEl.classList.add("turning");
+      placePlayer();
+    }
     if (q.get("menu") === "1") openMenu();
   }
 })();

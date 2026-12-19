@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>风铃商店街 · 手绘童话风交互小游戏</title>
+<!--
+  ============================================================================
+   风铃商店街 · 手绘童话风俯视角交互小游戏
+   单页面 / 原生 HTML + CSS + JS / 零依赖 / 图片放 ./assets/
+  ----------------------------------------------------------------------------
+   文件分区导航
+     CSS  →  ① 主题变量与基础        ⑥ NPC
+             ② 舞台                  ⑦ HUD：店名标签 / 出门按钮 / 提示条 / 轻提示
+             ③ 环境粒子层            ⑧ 对话框
+             ④ 主角与走路尘土        ⑨ 场景切换幕布
+             ⑤ 店名招牌              ⑩ 封面
+
+     HTML →  舞台 #stage：背景图 / 粒子层 #amb / 动态层 #fx（招牌 & NPC 由 JS 生成）
+                          / 主角 #player / HUD / 对话框 / 转场幕布
+             封面 #cover
+
+     JS   →  ① 文案表（改台词、店名、提示语只动这一块）
+             ② 美术素材路径 + 角色立绘比例
+             ③ 场景几何（可走范围 / 招牌坐标 / 门口触发圈 / NPC 站位 / 氛围粒子配置）
+             ④ 游戏引擎
+                4.1  状态与 DOM 引用          4.7  进出门转场
+                4.2  场景加载与渲染           4.8  对话系统
+                4.3  氛围粒子                 4.9  主循环
+                4.4  走路尘土                 4.10 输入
+                4.5  可行走判断               4.11 启动与调试入口
+                4.6  提示条与轻提示
+  ----------------------------------------------------------------------------
+   本地直接双击本文件就能玩（图片在 ./assets/ 目录，全部是无损 WebP）。
+   想打包成一个能单独发送的离线 HTML：python tools/build_singlefile.py
+  ============================================================================
+-->
+<style>
+  /* ============ ① 主题变量与基础 ============ */
+  :root{
+    --paper:#fbf2de; --ink:#5b3d26; --ink2:#7b5a3d; --cream:#fffaf0; --line:#8f5d38; --accent:#c96a32;
+    --hand:"KaiTi","STKaiti","楷体","Kaiti SC","Noto Serif CJK SC","Songti SC",serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    background: radial-gradient(circle at 50% 30%, #f8ecd3 0%, #eedbb9 55%, #e0c89d 100%);
+    font-family: var(--hand); color: var(--ink);
+    overflow:hidden; height:100vh; width:100vw;
+    display:flex; align-items:center; justify-content:center;
+    user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color: transparent;
+  }
+
+  /* ============ ② 舞台 ============ */
+  #stage{
+    position:relative; overflow:hidden; border-radius:20px; background:#e9d8b8;
+    aspect-ratio: var(--ar, 1330 / 1773);
+    width: min(calc(100vw - 24px), calc((100vh - 24px) * var(--r, 0.7503)));
+    box-shadow: 0 0 0 5px #fff6e2, 0 0 0 8px #b98a5d, 0 20px 60px rgba(80,50,25,.35);
+    touch-action:none; cursor:default;
+  }
+  #bg{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none;}
+
+  /* ============ ③ 环境粒子层（花瓣 / 光尘 / 星闪） ============ */
+  #amb{position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:12;}
+  .amb-petal{position:absolute; top:-8%; width:var(--s); height:calc(var(--s) * .74); background:var(--c);
+    border-radius:70% 22% 65% 25% / 58% 55% 45% 42%; opacity:0;
+    animation: petalFall var(--t) linear var(--d) infinite;}
+  @keyframes petalFall{
+    0%{top:-8%; transform:translateX(0) rotate(0deg); opacity:0;}
+    9%{opacity:.92;}
+    50%{transform:translateX(2.4vmin) rotate(170deg);}
+    100%{top:106%; transform:translateX(-1.6vmin) rotate(340deg); opacity:0;}
+  }
+  .amb-mote{position:absolute; width:var(--s); height:var(--s); border-radius:50%; opacity:0;
+    background: radial-gradient(circle, var(--c) 0%, rgba(255,244,214,0) 70%);
+    animation: moteFloat var(--t) ease-in-out var(--d) infinite;}
+  @keyframes moteFloat{
+    0%{transform:translate(0,0) scale(.55); opacity:0;}
+    22%{opacity:.95;}
+    60%{transform:translate(1.5vmin,-4.2vmin) scale(1); opacity:.7;}
+    100%{transform:translate(-.9vmin,-9vmin) scale(.6); opacity:0;}
+  }
+  .amb-spark{position:absolute; width:var(--s); height:var(--s); opacity:0;
+    background: radial-gradient(circle, #fff 0%, var(--c) 38%, rgba(255,220,150,0) 70%);
+    clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+    animation: sparkTwinkle var(--t) ease-in-out var(--d) infinite;}
+  @keyframes sparkTwinkle{
+    0%,100%{transform:scale(.3) rotate(0deg); opacity:0;}
+    50%{transform:scale(1) rotate(45deg); opacity:.95;}
+  }
+
+  /* ============ ④ 主角与走路尘土（呼吸 / 摇步 / 踩尘动效） ============ */
+  #player{
+    position:absolute; z-index:25; width:var(--iw, 12.7%);
+    left:50%; top:80%; transform:translate(-50%,-100%);
+    pointer-events:none; will-change:left,top;
+    --fx:1; --ds:1;
+  }
+  #player img{display:block; width:100%; height:auto; transform:translateY(var(--off, 4.46%)); pointer-events:none; user-select:none;}
+  #player .p-shadow{
+    position:absolute; left:50%; bottom:0; width:58%; aspect-ratio:3.3 / 1; transform:translate(-50%,50%);
+    background:radial-gradient(ellipse at center, rgba(58,36,16,.42) 0%, rgba(58,36,16,.24) 45%, rgba(58,36,16,0) 72%);
+    border-radius:50%; filter:blur(.6px);
+  }
+  #player.walking .p-shadow{animation:shadowStep .32s infinite alternate ease-in-out;}
+  @keyframes shadowStep{from{transform:translate(-50%,50%) scale(1.06,.94); opacity:.82;}to{transform:translate(-50%,50%) scale(.9); opacity:1;}}
+  #player .flip{transform-origin:50% 100%; transform:scaleX(var(--fx)) scale(var(--ds)); transition:transform .22s ease;}
+  #player.face-left{--fx:-1;}
+  #player.walk-up{--ds:.93;}
+  #player.walk-down{--ds:1.035;}
+  #player .idle{transform-origin:50% 100%; animation:idleBreath 2.8s ease-in-out infinite;}
+  #player.walking .idle{animation:none;}
+  #player .bob{transform-origin:50% 100%;}
+  #player.walking .bob{animation:walkBob .32s infinite alternate ease-in-out;}
+  @keyframes idleBreath{0%,100%{transform:translateY(0) scaleY(1) rotate(0deg);}50%{transform:translateY(-.6%) scaleY(1.015) rotate(-.5deg);}}
+  @keyframes walkBob{
+    from{transform:translateY(0) rotate(-2.6deg) scaleY(.98);}
+    to{transform:translateY(-4.2%) rotate(2.4deg) scaleY(1.03);}
+  }
+  /* 走路的尘土小泡泡 */
+  .puff{
+    position:absolute; z-index:16; width:2.4%; aspect-ratio:1; pointer-events:none; border-radius:50%;
+    transform:translate(-50%,-50%);
+    background:radial-gradient(circle at 50% 50%, rgba(255,250,238,.9) 0%, rgba(255,244,224,.5) 45%, rgba(255,244,224,0) 72%);
+    animation:puffOut .72s ease-out forwards;
+  }
+  @keyframes puffOut{
+    0%{transform:translate(-50%,-50%) scale(.32); opacity:.9;}
+    100%{transform:translate(calc(-50% + var(--dx, 0vmin)), calc(-50% - 2.2vmin)) scale(1.4); opacity:0;}
+  }
+
+  /* ============ ⑤ 店名招牌（店名写在空白招牌上，可点击进店） ============ */
+  .sign{
+    position:absolute; z-index:15; transform: translate(-50%,-50%) rotate(var(--rot,0deg));
+    font-size: calc(var(--k, .6) * var(--fs, 30) * 1px);
+    font-weight:700; white-space:nowrap; letter-spacing:.02em; text-align:center;
+    color: rgba(96,60,30,.92); opacity:.95; cursor:pointer;
+    text-shadow: 0 1px 0 rgba(255,240,214,.55);
+    transition: color .15s, transform .15s, opacity .15s;
+  }
+  .sign:hover{color:#3d2210; opacity:1; transform: translate(-50%,-50%) rotate(var(--rot,0deg)) scale(1.09);}
+
+  /* ============ ⑥ NPC（水彩全身立绘 + 待机 / 迎客 / 说话动效） ============ */
+  .npc{
+    position:absolute; z-index:18; transform:translate(-50%,-100%);
+    width:var(--iw, 14.5%); cursor:pointer; --t:3s;
+  }
+  .npc img{display:block; width:100%; height:auto; transform:translateY(var(--off, 2%)); pointer-events:none; user-select:none;}
+  .npc-shadow{
+    position:absolute; left:50%; bottom:0; width:54%; aspect-ratio:3.2 / 1; transform:translate(-50%,50%);
+    background:radial-gradient(ellipse at center, rgba(58,36,16,.4) 0%, rgba(58,36,16,.22) 46%, rgba(58,36,16,0) 72%);
+    border-radius:50%; transition:transform .25s, background .25s;
+  }
+  .npc-glow{
+    position:absolute; left:50%; bottom:0; width:96%; aspect-ratio:3.4 / 1; transform:translate(-50%,50%) scale(.6);
+    border-radius:50%; opacity:0; pointer-events:none;
+    background:radial-gradient(ellipse at center, rgba(255,214,120,.78) 0%, rgba(255,196,90,.34) 45%, rgba(255,196,90,0) 72%);
+    transition:opacity .25s, transform .25s;
+  }
+  .npc.near .npc-glow{opacity:1; transform:translate(-50%,50%) scale(1); animation:glowPulse 1.4s ease-in-out infinite alternate;}
+  @keyframes glowPulse{from{opacity:.7; transform:translate(-50%,50%) scale(.9);}to{opacity:1; transform:translate(-50%,50%) scale(1.08);}}
+  .npc-sprite{position:relative; transform-origin:50% 100%; transition:filter .25s, transform .25s;}
+  .npc-idle{transform-origin:50% 100%; animation:npcIdle var(--t) ease-in-out infinite alternate;}
+  @keyframes npcIdle{from{transform:translateY(0) rotate(-.7deg) scaleY(1);}to{transform:translateY(-1.1%) rotate(.8deg) scaleY(1.016);}}
+  /* 每个 NPC 的待机节奏不一样 */
+  .npc[data-shop="bakery"]{ --t: 1.35s; }
+  .npc[data-shop="flower"]{ --t: 3.1s; }
+  .npc[data-shop="book"]  { --t: 3.8s; }
+  .npc[data-shop="shop"]  { --t: 2.1s; }
+  .npc[data-shop="bakery"] .npc-idle{ animation-name: idleBouncy; }
+  @keyframes idleBouncy{from{transform:translateY(0) rotate(-1.4deg);}to{transform:translateY(-2%) rotate(1.4deg);}}
+  .npc[data-shop="flower"] .npc-idle{ animation-name: idleSway; }
+  @keyframes idleSway{from{transform:rotate(-1.8deg) translateY(0);}to{transform:rotate(1.8deg) translateY(-.6%);}}
+  .npc[data-shop="book"] .npc-idle{ animation-name: idleBreathNpc; }
+  @keyframes idleBreathNpc{from{transform:translateY(0) scaleY(1);}to{transform:translateY(-.5%) scaleY(1.022);}}
+  .npc[data-shop="shop"] .npc-idle{ animation-name: idleChime; }
+  @keyframes idleChime{from{transform:translateY(0) rotate(-2.4deg);}to{transform:translateY(-1.4%) rotate(2deg);}}
+
+  .npc.greet .npc-sprite{animation:greetHop .85s cubic-bezier(.3,.9,.4,1) 1;}
+  @keyframes greetHop{
+    0%{transform:translateY(0) rotate(0);}
+    30%{transform:translateY(-10%) rotate(-3.5deg) scale(1.03);}
+    55%{transform:translateY(0) rotate(1.5deg);}
+    72%{transform:translateY(-4%) rotate(-1deg);}
+    100%{transform:translateY(0) rotate(0);}
+  }
+  .npc.talking .npc-sprite{animation:talkNod .42s ease-in-out infinite alternate;}
+  @keyframes talkNod{from{transform:translateY(0) rotate(-1.4deg);}to{transform:translateY(-1.8%) rotate(1.4deg) scale(1.015);}}
+  .npc.near .npc-sprite, .npc:hover .npc-sprite{filter:drop-shadow(0 0 .5vmin rgba(255,214,130,.95)) drop-shadow(0 0 1.4vmin rgba(255,186,80,.7)); transform:translateY(-1.2%);}
+  .npc.near .npc-tag{background:#ffe7b0; color:#6b3a12;}
+
+  .npc-tag{
+    position:absolute; left:50%; top:100%; transform:translate(-50%, 18%);
+    background: rgba(255,248,232,.95); border: max(1.5px, calc(var(--k, .6) * 2 * 1px)) solid #9c6a3c;
+    border-radius: 999px; padding: calc(var(--k, .6) * 3 * 1px) calc(var(--k, .6) * 15 * 1px);
+    font-size: clamp(12px, calc(var(--k, .6) * 26 * 1px), 24px); line-height:1.25;
+    color:#5b3d26; white-space:nowrap; box-shadow:0 3px 8px rgba(70,40,15,.22); transition:background .2s, color .2s;
+  }
+  .npc-bubble{
+    position:absolute; top:-2%; right:6%; z-index:2; pointer-events:none;
+    display:flex; gap:.22em; align-items:center; justify-content:center;
+    background:#fffaf0; border: max(1.5px, calc(var(--k, .6) * 2.4 * 1px)) solid #9c6a3c;
+    border-radius: 52% 52% 52% 14%;
+    padding:.26em .5em; min-width:1.9em; font-size: clamp(11px, calc(var(--k, .6) * 28 * 1px), 26px); line-height:1;
+    animation: floaty 1.5s ease-in-out infinite alternate;
+    transition:background .2s, border-color .2s;
+  }
+  .npc-bubble i{display:block; width:.28em; height:.28em; border-radius:50%; background:#8a5a33; animation:dotHop 1.15s ease-in-out infinite;}
+  .npc-bubble i:nth-child(2){animation-delay:.16s;}
+  .npc-bubble i:nth-child(3){animation-delay:.32s;}
+  @keyframes dotHop{0%,60%,100%{transform:translateY(0); opacity:.55;} 30%{transform:translateY(-38%); opacity:1;}}
+  .npc.near .npc-bubble{background:#ffe7b0; border-color:#c9832e;}
+  .npc.near .npc-bubble i{background:#7a4216;}
+  .npc.talking .npc-bubble{background:#ffe2a6;}
+  @keyframes floaty{from{transform:translateY(0);}to{transform:translateY(-12%);}}
+
+  /* ============ ⑦ HUD：店名标签 / 出门按钮 / 提示条 / 轻提示 ============ */
+  .hud{
+    position:absolute; z-index:40; top:2.3%; left:2.6%;
+    display:flex; align-items:center; gap:.5em;
+    background: rgba(255,248,232,.88); border:2px solid rgba(143,93,56,.85); border-radius:999px;
+    padding: .3em 1em; font-size: clamp(13px, 1.05vmin + 10px, 19px); color:#5b3d26;
+    box-shadow: 0 4px 12px rgba(80,50,25,.18); white-space:nowrap;
+  }
+  .hud .dot{width:.56em; height:.56em; border-radius:50%; background:#e39a3c; box-shadow:0 0 0 3px rgba(227,154,60,.28);}
+  .btn-exit{
+    position:absolute; z-index:42; top:2.3%; right:2.6%;
+    background: rgba(255,248,232,.94); border:2px solid var(--line); border-radius:999px;
+    padding:.3em 1.05em; font-family:inherit; font-size: clamp(13px, 1.05vmin + 10px, 19px);
+    color:#5b3d26; cursor:pointer; box-shadow:0 4px 12px rgba(80,50,25,.18);
+    transition: transform .12s, background .12s;
+  }
+  .btn-exit:hover{background:#fffdf6; transform:translateY(-1px);}
+  .btn-exit.hidden{display:none;}
+
+  .prompt{
+    position:absolute; z-index:45; left:50%; bottom:2.4%; transform:translateX(-50%);
+    background: rgba(255,249,236,.97); border:2px solid var(--line); border-radius:999px;
+    padding:.42em 1.25em; font-size: clamp(13px, 1.05vmin + 10px, 20px); color:#5b3d26;
+    white-space:nowrap; box-shadow:0 8px 20px rgba(70,40,15,.25); cursor:pointer;
+    animation: promptFloat 1.35s ease-in-out infinite alternate;
+  }
+  .prompt .kbd{
+    display:inline-block; min-width:1.5em; text-align:center; border:1.5px solid #a5744a; border-radius:6px;
+    padding:0 .3em; margin:0 .25em; font-size:.88em; background:#fffdf6; box-shadow:0 2px 0 #d9b48c;
+  }
+  .prompt.hidden{display:none;}
+  @keyframes promptFloat{from{transform:translateX(-50%) translateY(0);}to{transform:translateX(-50%) translateY(-5px);}}
+
+  .toast{
+    position:absolute; z-index:44; left:50%; top:10.5%; transform:translateX(-50%);
+    background: rgba(86,56,34,.88); color:#fff4df; padding:.48em 1.25em; border-radius:999px;
+    font-size: clamp(13px, .95vmin + 9px, 18px); opacity:0; transition: opacity .45s; pointer-events:none; white-space:nowrap;
+  }
+  .toast.show{opacity:1;}
+
+  /* ============ ⑧ 对话框 ============ */
+  .dialog{
+    position:absolute; z-index:50; left:50%; bottom:2.2%; transform:translateX(-50%);
+    width:96%; max-width: 880px; display:flex; gap: 2.2%; align-items:center;
+    padding: 1.4% 2.2%; background: rgba(255,250,238,.97);
+    border: 3px solid var(--line); border-radius: 22px;
+    box-shadow: 0 12px 28px rgba(70,40,15,.32), inset 0 0 0 2px #f6e4c4;
+    cursor:pointer; transition: opacity .2s ease, transform .2s ease;
+  }
+  .dialog.hidden{opacity:0; pointer-events:none; transform:translateX(-50%) translateY(14px);}
+  .dlg-avatar{
+    flex:0 0 auto; width: clamp(56px, 9.5%, 104px); aspect-ratio:1; border-radius:50%; overflow:hidden;
+    border: 3px solid #e8b56b; box-shadow: 0 0 0 2px #a5744a, 0 4px 10px rgba(70,40,15,.25); background:#fff;
+  }
+  .dlg-avatar img{width:100%; height:100%; object-fit:cover; display:block;}
+  .dlg-body{flex:1; min-width:0;}
+  .dlg-name{font-size: clamp(15px, 1.15vmin + 10px, 21px); font-weight:700; color:#b0592b; line-height:1.3;}
+  .dlg-role{font-size:.76em; color:#8a6a4b; font-weight:400; margin-left:.6em;}
+  .dlg-text{
+    font-size: clamp(16px, 1.35vmin + 11px, 24px); line-height:1.62; color:#46301f;
+    min-height: 3.2em; margin-top: .12em; word-break: break-word;
+  }
+  .dlg-next{
+    flex:0 0 auto; align-self:flex-end; font-size: clamp(14px, 1vmin + 9px, 20px); color:#c07a36;
+    animation: floaty 1s ease-in-out infinite alternate; padding-bottom:.2em;
+  }
+  .dialog.typing .dlg-next{opacity:0;}
+
+  /* ============ ⑨ 场景切换幕布 ============ */
+  .curtain{position:absolute; inset:0; z-index:60; background:#f7e8cf; opacity:0; pointer-events:none; transition:opacity .26s ease;}
+  .curtain.on{opacity:1; pointer-events:all;}
+
+  /* ============ ⑩ 封面 ============ */
+  .cover{
+    position:fixed; inset:0; z-index:100; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:24px; cursor:pointer;
+    background: radial-gradient(circle at 50% 36%, #fdf6e6 0%, #f4e4c6 52%, #e6cfa3 100%);
+    transition: opacity .55s ease;
+  }
+  .cover.hide{opacity:0; pointer-events:none;}
+  .cover .kicker{font-size: clamp(12px, 1.1vmin + 9px, 17px); letter-spacing:.4em; color:#a0724a; margin-bottom:1.1em;}
+  .cover h1{
+    margin:0; font-size: clamp(46px, 9vmin + 12px, 112px); letter-spacing:.08em; line-height:1.1;
+    color:#5b3a21; text-shadow: 0 2px 0 #fff6e4, 0 8px 22px rgba(120,80,40,.25); font-weight:700;
+  }
+  .cover .orn{color:#b98a5d; font-size: clamp(16px, 2vmin, 24px); letter-spacing:.5em; margin-top:.5em;}
+  .cover .sub{margin-top:.7em; font-size: clamp(14px, 1.4vmin + 9px, 23px); color:#7b5a3d; letter-spacing:.14em;}
+  .cover .shops{margin-top:1.7em; display:flex; gap:.75em; flex-wrap:wrap; justify-content:center; font-size: clamp(12px, 1vmin + 9px, 19px); color:#8a5a33;}
+  .cover .shops span{border:1.5px dashed #b98a5d; border-radius:999px; padding:.26em 1em; background: rgba(255,250,238,.55);}
+  .cover .go{
+    margin-top:2.3em; padding:.6em 1.9em; border-radius:999px; background:#7b4a24; color:#fff4df;
+    font-size: clamp(15px, 1.25vmin + 10px, 22px); border:none; font-family:inherit; letter-spacing:.1em;
+    box-shadow: 0 10px 24px rgba(90,50,20,.35); animation: pulseGo 1.5s ease-in-out infinite alternate; cursor:pointer;
+  }
+  @keyframes pulseGo{from{transform:translateY(0);}to{transform:translateY(-4px);}}
+  .cover .tip{margin-top:1.2em; font-size: clamp(11px, .75vmin + 9px, 15px); color:#96714f; letter-spacing:.04em;}
+  .cover .note{position:absolute; bottom:16px; left:0; right:0; font-size: clamp(11px, .7vmin + 8px, 14px); color:#a98d6c; letter-spacing:.08em;}
+</style>
+</head>
+<body>
+
+<!-- ==================== 舞台 ==================== -->
+<div id="stage">
+  <!-- 场景底图（JS 切换） -->
+  <img id="bg" alt="" draggable="false">
+  <!-- 氛围粒子层：花瓣 / 光尘 / 星闪（JS 生成） -->
+  <div id="amb"></div>
+  <!-- 动态层：店名招牌、NPC 立绘、走路尘土（JS 生成） -->
+  <div id="fx"></div>
+
+  <!-- 主角：水彩立绘 + 影子；呼吸 / 摇步 / 翻身动效见 CSS ④ -->
+  <div id="player">
+    <div class="p-shadow"></div>
+    <div class="flip"><div class="idle"><div class="bob">
+      <img id="playerImg" alt="" draggable="false">
+    </div></div></div>
+  </div>
+
+  <!-- HUD：店名标签 / 出门按钮 / 门口提示条 / 轻提示 -->
+  <div class="hud"><span class="dot"></span><b id="hudTitle">风铃商店街</b></div>
+  <button id="btnExit" class="btn-exit hidden" type="button">← 出门</button>
+  <div id="prompt" class="prompt hidden"></div>
+  <div id="toast" class="toast"></div>
+
+  <!-- 对话框：头像 + 名字/身份 + 打字机台词 -->
+  <div id="dialog" class="dialog hidden">
+    <div class="dlg-avatar"><img id="dlgAvatar" alt=""></div>
+    <div class="dlg-body">
+      <div class="dlg-name"><span id="dlgName"></span><span class="dlg-role" id="dlgRole"></span></div>
+      <div class="dlg-text" id="dlgText"></div>
+    </div>
+    <div class="dlg-next">▾</div>
+  </div>
+
+  <!-- 进出屋转场幕布 -->
+  <div id="curtain" class="curtain"></div>
+</div>
+
+<!-- ==================== 封面 ==================== -->
+<div id="cover" class="cover">
+  <div class="kicker">MODEL&nbsp;SHOP&nbsp;STREET</div>
+  <h1>风铃商店街</h1>
+  <div class="orn">✦ ✦ ✦</div>
+  <div class="sub">手绘童话小镇 · 交互小 Demo</div>
+  <div class="shops"><span>麦香小屋</span><span>铃兰花房</span><span>纸页书屋</span><span>叮当小铺</span></div>
+  <button class="go" type="button">点一下，推开第一扇门 →</button>
+  <div class="tip">方向键 / WASD 走动 · 也可点地面或直接点店名</div>
+  <div class="note">文案全部在文件开头的「文案表」里，想改直接改字就行</div>
+</div>
+
+<script>
+/* ======================================================================
+   ① 文案表 —— 想改店名、NPC 名字、台词、提示语，全都在这里改
+   · 每个店的 lines 是台词数组，一行一句，想加几句就加几行
+   · 只改引号里的字，别删引号和行尾逗号
+   ====================================================================== */
+const COPY = {
+  streetTitle: "风铃商店街",                       // 左上角店名标签（街上显示）
+  hint: "顺着石板路，去敲敲店门吧 ✦",             // 开场小提示
+  promptEnter: "进入",                             // 门口提示条：↑ 进入 · 店名
+  promptExit: "出门 · 回到风铃商店街",             // 屋底出口提示条：↓ 出门 · 回到风铃商店街
+  placeholderDone: "（Demo 占位台词 · 可在文件顶部「文案表」里改成你自己的）",  // 聊完后的轻提示
+  shops: {
+    bakery: {
+      name: "麦香小屋", npc: "阿麦", role: "面包师",
+      lines: [
+        "欢迎光临麦香小屋——哎？面生的小朋友，第一次来风铃街吧？",
+        "刚出炉的蜂蜜牛角包，闻着味儿就该找得到门。",
+        "这条街上的店都是一家挨一家照应着的，缺了谁都不热闹。",
+        "给你留了一个热乎的，趁热吃，别客气～"
+      ]
+    },
+    flower: {
+      name: "铃兰花房", npc: "铃兰", role: "花艺师",
+      lines: [
+        "啊，欢迎……小心脚下，刚洒过水。",
+        "今天铃兰开得正好，我包了一小束，本来想送给路过的人。",
+        "你身上带着风的味道，是从街那头一路走来的吧？",
+        "这束花送给你，回去的路上也会香香的。"
+      ]
+    },
+    book: {
+      name: "纸页书屋", npc: "纸页爷爷", role: "旧书店店主",
+      lines: [
+        "哟，来了位小客人。慢慢看，书不会跑。",
+        "我这儿别的没有，故事倒是攒了整整三面墙。",
+        "那只橘猫？它叫「书签」，比我还会挑睡觉的地方。",
+        "翻到喜欢的就坐在窗边看，太阳下山前走就行。"
+      ]
+    },
+    shop: {
+      name: "叮当小铺", npc: "叮当", role: "杂货铺小老板",
+      lines: [
+        "叮铃——欢迎光临叮当小铺！",
+        "看见门口那串风铃没？起风的时候，整条街都听得见。",
+        "我这儿什么小玩意儿都收：玻璃弹珠、旧明信片、还有一点点好运气。",
+        "要不要挑一个带走？就当是来风铃街的纪念。"
+      ]
+    }
+  }
+};
+
+/* ======================================================================
+   ② 美术素材（14 张，图片在 ./assets/ 目录，全部无损 WebP，角色立绘带透明底）
+   ----------------------------------------------------------------------
+   street / bakery / flower / book / shop  五张场景图
+   npc_*   四位 NPC 的圆形头像（对话框里用）
+   char_*  主角与四位 NPC 的全身立绘（透明底，在场景里站着）
+   · 想重新下载原图：python tools/fetch_assets.py
+   · 想内嵌成单文件：python tools/build_singlefile.py
+   ====================================================================== */
+const ART = {
+  street: "assets/street.webp",
+  bakery: "assets/bakery.webp",
+  flower: "assets/flower.webp",
+  book:   "assets/book.webp",
+  shop:   "assets/shop.webp",
+  npc_amai:     "assets/npc_amai.webp",
+  npc_linglan:  "assets/npc_linglan.webp",
+  npc_zhiye:    "assets/npc_zhiye.webp",
+  npc_dingdang: "assets/npc_dingdang.webp",
+  char_player:   "assets/char_player.webp",
+  char_amai:     "assets/char_amai.webp",
+  char_linglan:  "assets/char_linglan.webp",
+  char_zhiye:    "assets/char_zhiye.webp",
+  char_dingdang: "assets/char_dingdang.webp"
+};
+const NPC_AVATAR = { bakery:"npc_amai", flower:"npc_linglan", book:"npc_zhiye", shop:"npc_dingdang" };
+/* 屋里站着的全身立绘：iw = 立绘宽度（舞台宽的%），off = 透明底边距补偿（对齐脚底） */
+const NPC_CHAR = {
+  bakery: { img:"char_amai",     iw:"15.0%",  off:"2.82%" },
+  flower: { img:"char_linglan",  iw:"14.05%", off:"1.02%" },
+  book:   { img:"char_zhiye",    iw:"14.9%",  off:"1.69%" },
+  shop:   { img:"char_dingdang", iw:"14.58%", off:"3.05%" }
+};
+/* 主角立绘：街上小一点，进屋大一点 */
+const PLAYER_CHAR = {
+  street: { iw:"12.7%", off:"4.46%" },
+  room:   { iw:"14.0%", off:"4.46%" }
+};
+
+/* ======================================================================
+   ③ 场景几何（设计坐标 = 背景原图像素坐标，和底图一一对应）
+   ----------------------------------------------------------------------
+   street：circles 可走圆 / signs 店名招牌位置 / doors 门口触发圈
+   房间  ：rects 可走矩形 / npc NPC 站位的脚底坐标
+   EXIT_ZONE：房间里走到下方中间这块区域就能出门
+   AMBIENT  ：各场景的氛围粒子（种类 / 数量 / 颜色 / 分布范围）
+   ====================================================================== */
+const SCENES = {
+  street: {
+    kind: "street", w: 1330, h: 1773, bg: "street", speed: 430,
+    start: { x: 615, y: 1660 },
+    /* 可走范围：沿石板路的一串圆 */
+    circles: [
+      [640,570,120],[615,690,190],[575,800,300],[830,790,180],[400,812,150],
+      [610,960,190],[600,1090,155],[610,1210,170],[580,1340,210],
+      [870,1500,140],[600,1500,190],[610,1630,150]
+    ],
+    /* 店名写在哪块招牌上：cx, cy 像素；fs 字号；rot 倾斜角度 */
+    signs: [
+      { shop:"bakery", cx:238, cy:452, fs:30, rot:0 },
+      { shop:"flower", cx:982, cy:610, fs:26, rot:-1 },
+      { shop:"book",   cx:281, cy:1132, fs:31, rot:3 },
+      { shop:"shop",   cx:1037, cy:1152, fs:31, rot:4 }
+    ],
+    /* 店门口触发圈：tx,ty 像素；r 半径；returnX/returnY 是出门后站的位置 */
+    doors: [
+      { shop:"bakery", tx:300, ty:800,  r:88, returnX:300, returnY:800  },
+      { shop:"flower", tx:935, ty:770,  r:88, returnX:935, returnY:770  },
+      { shop:"book",   tx:405, ty:1270, r:88, returnX:405, returnY:1270 },
+      { shop:"shop",   tx:925, ty:1425, r:88, returnX:925, returnY:1425 }
+    ]
+  },
+  bakery: {
+    kind: "room", w: 1773, h: 1330, bg: "bakery", speed: 520,
+    start: { x: 887, y: 1060 },
+    rects: [[426,1011,1667,1250],[1099,732,1667,1037]],
+    npc: { x: 1294, y: 851 }
+  },
+  flower: {
+    kind: "room", w: 1773, h: 1330, bg: "flower", speed: 520,
+    start: { x: 887, y: 1060 },
+    rects: [[177,825,1631,1250],[355,732,1099,851]],
+    npc: { x: 656, y: 891 }
+  },
+  book: {
+    kind: "room", w: 1773, h: 1330, bg: "book", speed: 520,
+    start: { x: 887, y: 1060 },
+    rects: [[142,745,1631,1237]],
+    npc: { x: 1400, y: 771 }
+  },
+  shop: {
+    kind: "room", w: 1773, h: 1330, bg: "shop", speed: 520,
+    start: { x: 887, y: 1060 },
+    rects: [[390,745,1525,1224]],
+    npc: { x: 1016, y: 902 }
+  }
+};
+const EXIT_ZONE = { cx: 887, half: 250, y: 1195, targetX: 887, targetY: 1235 };
+
+/* 氛围粒子：kind = petal 花瓣 | mote 光尘 | spark 星闪；top 为 null 表示从屏幕顶部落下 */
+const AMBIENT = {
+  street: { kind:"petal", n:9,  colors:["#f7c9cf","#fbe0bd","#f3d3c4","#fff1dc"], left:[2,98],  top:null },
+  bakery: { kind:"mote",  n:11, colors:["#fff4d6","#ffe6b0"],                   left:[4,56],  top:[18,78] },
+  flower: { kind:"petal", n:14, colors:["#f7bfd0","#fbd4dc","#ffffff","#f3e7c9"], left:[2,98], top:null },
+  book:   { kind:"mote",  n:11, colors:["#fff6dd","#ffe9b8"],                   left:[50,90], top:[12,74] },
+  shop:   { kind:"spark", n:10, colors:["#ffe7a8","#fff0bd","#ffd98a"],         left:[8,92],  top:[8,60] }
+};
+
+/* ======================================================================
+   ④ 游戏引擎（原生 JS，没有任何第三方依赖）
+   ----------------------------------------------------------------------
+   4.1  状态与 DOM 引用                 4.7  进出门转场
+   4.2  场景加载与渲染                  4.8  对话系统（打字机 + 翻页）
+   4.3  氛围粒子                        4.9  主循环（移动 → 触发 → 靠近检测）
+   4.4  走路尘土                        4.10 输入（键盘 / 鼠标 / 触屏）
+   4.5  可行走判断                      4.11 启动与调试入口
+   4.6  提示条与轻提示
+   ====================================================================== */
+
+/* ---------- 4.1 状态与 DOM 引用 ---------- */
+const $ = (s) => document.querySelector(s);
+const stage = $("#stage"), bg = $("#bg"), fx = $("#fx"), playerEl = $("#player"), ambEl = $("#amb"), playerImg = $("#playerImg");
+const hudTitle = $("#hudTitle"), btnExit = $("#btnExit"), promptEl = $("#prompt");
+const dialogEl = $("#dialog"), dlgAvatar = $("#dlgAvatar"), dlgName = $("#dlgName"), dlgRole = $("#dlgRole"), dlgText = $("#dlgText");
+const curtain = $("#curtain"), cover = $("#cover"), toastEl = $("#toast");
+
+let sceneId = "street";
+let scene = SCENES.street;
+let player = { x: scene.start.x, y: scene.start.y };
+let facingLeft = false;
+let walking = false;
+let moveTarget = null;
+let pendingEnter = null;   // 点了门口后，走到就自动进
+let pendingExit = false;
+let currentDoor = null;
+let inExitZone = false;
+let transitioning = false;
+let started = false;
+let keys = new Set();
+let lastTs = 0;
+let toastTimer = null;
+let walkDir = { x: 0, y: 0 };
+let lastPuff = -1e9;   // 负得足够多，保证迈出第一步就能扬尘
+
+/* ---------- 4.2 场景加载与渲染（背景 / 招牌 / NPC / 主角） ---------- */
+function applyStageShape() {
+  stage.style.setProperty("--r", scene.w / scene.h);
+  stage.style.setProperty("--ar", scene.w + " / " + scene.h);
+  stage.style.setProperty("--k", (stage.clientWidth / scene.w).toFixed(5));
+}
+function updateK() { stage.style.setProperty("--k", (stage.clientWidth / scene.w).toFixed(5)); }
+if (window.ResizeObserver) new ResizeObserver(updateK).observe(stage);
+window.addEventListener("resize", updateK);
+
+function pctX(x) { return (x / scene.w * 100) + "%"; }
+function pctY(y) { return (y / scene.h * 100) + "%"; }
+
+function placePlayer() {
+  playerEl.style.left = pctX(player.x);
+  playerEl.style.top = pctY(player.y);
+  playerEl.classList.toggle("face-left", facingLeft);
+  playerEl.classList.toggle("walking", walking);
+  playerEl.classList.toggle("walk-up", walking && walkDir.y < -0.35);
+  playerEl.classList.toggle("walk-down", walking && walkDir.y > 0.35);
+}
+
+/* ---------- 4.3 氛围粒子（配置见 ③ AMBIENT） ---------- */
+function renderAmbient(id) {
+  ambEl.innerHTML = "";
+  const cfg = AMBIENT[id];
+  if (!cfg) return;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  for (let i = 0; i < cfg.n; i++) {
+    const p = document.createElement("div");
+    p.className = "amb-" + cfg.kind;
+    p.style.setProperty("--c", cfg.colors[Math.floor(Math.random() * cfg.colors.length)]);
+    p.style.left = rnd(cfg.left[0], cfg.left[1]).toFixed(1) + "%";
+    if (cfg.kind === "petal") {
+      p.style.setProperty("--s", rnd(1.1, 2.1).toFixed(2) + "vmin");
+      p.style.setProperty("--t", rnd(10, 17).toFixed(1) + "s");
+      p.style.setProperty("--d", (-rnd(0, 16)).toFixed(1) + "s");
+    } else {
+      p.style.setProperty("--s", rnd(0.9, 2.0).toFixed(2) + "vmin");
+      p.style.setProperty("--t", rnd(5, 10).toFixed(1) + "s");
+      p.style.setProperty("--d", (-rnd(0, 9)).toFixed(1) + "s");
+      p.style.top = rnd(cfg.top[0], cfg.top[1]).toFixed(1) + "%";
+    }
+    ambEl.appendChild(p);
+  }
+}
+
+/* ---------- 4.4 走路尘土 ---------- */
+function spawnPuff() {
+  const el = document.createElement("div");
+  el.className = "puff";
+  const side = facingLeft ? 1 : -1;
+  el.style.left = pctX(player.x + side * 34);
+  el.style.top = pctY(player.y - 4);
+  el.style.setProperty("--dx", (side * (Math.random() * 1.2 + 0.3)).toFixed(2) + "vmin");
+  fx.appendChild(el);
+  setTimeout(() => el.remove(), 780);
+}
+
+function renderFx() {
+  fx.innerHTML = "";
+  if (scene.kind === "street") {
+    scene.signs.forEach(s => {
+      const c = COPY.shops[s.shop];
+      const el = document.createElement("div");
+      el.className = "sign";
+      el.dataset.shop = s.shop;
+      el.textContent = c.name;
+      el.style.left = pctX(s.cx);
+      el.style.top = pctY(s.cy);
+      el.style.setProperty("--fs", s.fs);
+      el.style.setProperty("--rot", s.rot + "deg");
+      fx.appendChild(el);
+    });
+  } else {
+    const c = COPY.shops[sceneId];
+    const ch = NPC_CHAR[sceneId];
+    const el = document.createElement("div");
+    el.className = "npc";
+    el.dataset.shop = sceneId;
+    el.style.left = pctX(scene.npc.x);
+    el.style.top = pctY(scene.npc.y);
+    el.style.setProperty("--iw", ch.iw);
+    el.style.setProperty("--off", ch.off);
+    el.innerHTML = '<div class="npc-glow"></div><div class="npc-shadow"></div>' +
+      '<div class="npc-sprite"><div class="npc-idle"><img alt="" draggable="false" src="' + ART[ch.img] + '"></div></div>' +
+      '<div class="npc-bubble"><i></i><i></i><i></i></div>' +
+      '<div class="npc-tag">' + c.npc + '</div>';
+    fx.appendChild(el);
+  }
+  renderAmbient(sceneId);
+}
+
+function loadScene(id, spawn) {
+  sceneId = id;
+  scene = SCENES[id];
+  bg.src = ART[scene.bg];
+  applyStageShape();
+  renderFx();
+  const pc = PLAYER_CHAR[scene.kind === "street" ? "street" : "room"];
+  playerEl.style.setProperty("--iw", pc.iw);
+  playerEl.style.setProperty("--off", pc.off);
+  const st = spawn || scene.start;
+  player.x = st.x; player.y = st.y;
+  moveTarget = null; pendingEnter = null; pendingExit = false; currentDoor = null; inExitZone = false;
+  walking = false; walkDir = { x: 0, y: 0 };
+  hidePrompt();
+  placePlayer();
+  updateK();
+  hudTitle.textContent = (id === "street") ? COPY.streetTitle : COPY.shops[id].name;
+  btnExit.classList.toggle("hidden", id === "street");
+  // 进屋时 NPC 抬头蹦一下打招呼
+  const np = fx.querySelector(".npc");
+  if (np) {
+    np.classList.add("greet");
+    setTimeout(() => np.classList.remove("greet"), 900);
+  }
+}
+
+/* ---------- 4.5 可行走判断 ---------- */
+function canWalk(x, y) {
+  if (scene.kind === "street") {
+    for (const c of scene.circles) {
+      const dx = x - c[0], dy = y - c[1];
+      if (dx * dx + dy * dy <= c[2] * c[2]) return true;
+    }
+    return false;
+  } else {
+    for (const r of scene.rects) {
+      if (x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) {
+        // 别从 NPC 身上穿过去
+        if (scene.npc && Math.hypot(x - scene.npc.x, y - scene.npc.y) < 62) return false;
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+/* ---------- 4.6 提示条（showPrompt / hidePrompt） ---------- */
+function showPrompt(html) {
+  if (promptEl._html === html && !promptEl.classList.contains("hidden")) return;
+  promptEl._html = html;
+  promptEl.innerHTML = html;
+  promptEl.classList.remove("hidden");
+}
+function hidePrompt() {
+  promptEl.classList.add("hidden");
+  promptEl._html = null;
+}
+
+/* ---------- 4.6 轻提示 toast ---------- */
+function toast(msg, ms) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms || 3200);
+}
+
+/* ---------- 4.7 进出门转场 ---------- */
+function enterRoom(shop) {
+  if (transitioning || scene.kind !== "street") return;
+  transitioning = true;
+  moveTarget = null; pendingEnter = null;
+  hidePrompt();
+  curtain.classList.add("on");
+  setTimeout(() => {
+    loadScene(shop);
+    curtain.classList.remove("on");
+    setTimeout(() => { transitioning = false; }, 280);
+  }, 260);
+}
+function exitRoom() {
+  if (transitioning || scene.kind !== "room") return;
+  const shop = sceneId;
+  const door = SCENES.street.doors.find(d => d.shop === shop);
+  transitioning = true;
+  closeDialog(true);
+  moveTarget = null; pendingExit = false;
+  hidePrompt();
+  curtain.classList.add("on");
+  setTimeout(() => {
+    loadScene("street", { x: door.returnX, y: door.returnY });
+    facingLeft = false;
+    curtain.classList.remove("on");
+    setTimeout(() => { transitioning = false; }, 280);
+  }, 260);
+}
+
+/* ---------- 4.8 对话系统（打字机 + 翻页） ---------- */
+const dlg = { open: false, lines: [], idx: 0, typing: false, timer: null };
+
+function typeLine(text) {
+  clearInterval(dlg.timer);
+  dlg.typing = true;
+  dialogEl.classList.add("typing");
+  dlgText.textContent = "";
+  let i = 0;
+  dlg.timer = setInterval(() => {
+    i++;
+    dlgText.textContent = text.slice(0, i);
+    if (i >= text.length) {
+      clearInterval(dlg.timer);
+      dlg.typing = false;
+      dialogEl.classList.remove("typing");
+    }
+  }, 32);
+}
+function showLine() {
+  typeLine(dlg.lines[dlg.idx]);
+}
+function openDialog(shop) {
+  if (dlg.open || transitioning) return;
+  const c = COPY.shops[shop];
+  dlg.open = true; dlg.lines = c.lines; dlg.idx = 0;
+  dlgAvatar.src = ART[NPC_AVATAR[shop]];
+  dlgName.textContent = c.npc;
+  dlgRole.textContent = "· " + c.role;
+  dialogEl.classList.remove("hidden");
+  hidePrompt();
+  moveTarget = null; pendingEnter = null; pendingExit = false;
+  const npcEl = fx.querySelector('.npc[data-shop="' + shop + '"]');
+  if (npcEl) npcEl.classList.add("talking");
+  showLine();
+}
+function advanceDialog() {
+  if (!dlg.open) return;
+  if (dlg.typing) {
+    clearInterval(dlg.timer);
+    dlg.typing = false;
+    dialogEl.classList.remove("typing");
+    dlgText.textContent = dlg.lines[dlg.idx];
+    return;
+  }
+  dlg.idx++;
+  if (dlg.idx >= dlg.lines.length) { closeDialog(); return; }
+  showLine();
+}
+function closeDialog(silent) {
+  if (!dlg.open) return;
+  clearInterval(dlg.timer);
+  dlg.open = false; dlg.typing = false;
+  dialogEl.classList.add("hidden");
+  dialogEl.classList.remove("typing");
+  fx.querySelectorAll(".npc.talking").forEach(n => n.classList.remove("talking"));
+  if (!silent) toast(COPY.placeholderDone, 2600);
+}
+
+/* ---------- 4.9 主循环：移动 → 触发 → 靠近检测 ---------- */
+function update(dt) {
+  if (!started || transitioning || dlg.open) {
+    if (walking) { walking = false; walkDir = { x: 0, y: 0 }; placePlayer(); }
+    return;
+  }
+  let vx = 0, vy = 0;
+  const k = keys;
+  if (k.has("arrowleft") || k.has("a")) vx -= 1;
+  if (k.has("arrowright") || k.has("d")) vx += 1;
+  if (k.has("arrowup") || k.has("w")) vy -= 1;
+  if (k.has("arrowdown") || k.has("s")) vy += 1;
+
+  if (vx !== 0 || vy !== 0) {
+    const len = Math.hypot(vx, vy);
+    vx /= len; vy /= len;
+    moveTarget = null; pendingEnter = null; pendingExit = false;
+  } else if (moveTarget) {
+    const dx = moveTarget.x - player.x, dy = moveTarget.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 10) { moveTarget = null; }
+    else { vx = dx / dist; vy = dy / dist; }
+  }
+
+  if (vx !== 0 || vy !== 0) {
+    if (vx < -0.05) facingLeft = true;
+    else if (vx > 0.05) facingLeft = false;
+
+    const step = scene.speed * dt;
+    const nx = player.x + vx * step;
+    const ny = player.y + vy * step;
+    if (canWalk(nx, ny)) { player.x = nx; player.y = ny; }
+    else if (canWalk(nx, player.y)) { player.x = nx; }
+    else if (canWalk(player.x, ny)) { player.y = ny; }
+    else { moveTarget = null; }
+    walking = true;
+    walkDir = { x: vx, y: vy };
+    // 每走两小步扬起一团小尘土
+    const now = performance.now();
+    if (now - lastPuff > 300) { lastPuff = now; spawnPuff(); }
+  } else {
+    walking = false;
+    walkDir = { x: 0, y: 0 };
+  }
+
+  // ---- 场景触发：街上看门口，屋里看出口 + NPC 靠近 ----
+  if (scene.kind === "street") {
+    let door = null;
+    for (const d of scene.doors) {
+      if (Math.hypot(player.x - d.tx, player.y - d.ty) <= d.r) { door = d; break; }
+    }
+    currentDoor = door;
+    if (door) {
+      const c = COPY.shops[door.shop];
+      if (pendingEnter === door.shop) { enterRoom(door.shop); return; }
+      showPrompt('<span class="kbd">↑</span> ' + COPY.promptEnter + ' · ' + c.name);
+    } else {
+      hidePrompt();
+    }
+    inExitZone = false; pendingExit = false;
+  } else {
+    const ez = EXIT_ZONE;
+    inExitZone = (player.y >= ez.y && Math.abs(player.x - ez.cx) <= ez.half);
+    if (inExitZone) {
+      if (pendingExit) { exitRoom(); return; }
+      showPrompt('<span class="kbd">↓</span> ' + COPY.promptExit);
+    } else {
+      hidePrompt();
+    }
+    // NPC 靠近高亮（190px 内提示可对话）
+    const npcEl = fx.querySelector(".npc");
+    if (npcEl) {
+      const near = Math.hypot(player.x - scene.npc.x, player.y - scene.npc.y) < 190;
+      npcEl.classList.toggle("near", near);
+    }
+  }
+  placePlayer();
+}
+
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0);
+  lastTs = ts;
+  update(dt);
+  requestAnimationFrame(loop);
+}
+
+/* ---------- 4.10 输入：键盘 / 鼠标 / 触屏 ---------- */
+function promptAction() {
+  if (dlg.open) return;
+  if (scene.kind === "street" && currentDoor) enterRoom(currentDoor.shop);
+  else if (scene.kind === "room" && inExitZone) exitRoom();
+}
+promptEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); promptAction(); });
+btnExit.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); exitRoom(); });
+
+stage.addEventListener("pointerdown", (e) => {
+  if (!started) return;
+  if (dlg.open) { advanceDialog(); return; }
+  if (transitioning) return;
+  const t = e.target;
+  const sign = t.closest && t.closest(".sign");
+  if (sign) { enterRoom(sign.dataset.shop); return; }
+  const npc = t.closest && t.closest(".npc");
+  if (npc) { openDialog(npc.dataset.shop); return; }
+
+  // 点地面寻路：点到门口 / 出口附近，走到后自动进门 / 出门
+  const rect = stage.getBoundingClientRect();
+  const px = (e.clientX - rect.left) / rect.width * scene.w;
+  const py = (e.clientY - rect.top) / rect.height * scene.h;
+
+  if (scene.kind === "street") {
+    let hit = null;
+    for (const d of scene.doors) {
+      if (Math.hypot(px - d.tx, py - d.ty) <= d.r + 40) { hit = d; break; }
+    }
+    if (hit) {
+      moveTarget = { x: hit.tx, y: hit.ty };
+      pendingEnter = hit.shop;
+    } else {
+      moveTarget = { x: px, y: py };
+      pendingEnter = null;
+    }
+  } else {
+    const ez = EXIT_ZONE;
+    if (py >= ez.y - 40 && Math.abs(px - ez.cx) <= ez.half + 60) {
+      moveTarget = { x: ez.targetX, y: ez.targetY };
+      pendingExit = true;
+    } else {
+      moveTarget = { x: px, y: py };
+      pendingExit = false;
+    }
+  }
+});
+
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(key)) e.preventDefault();
+  if (!started) {
+    if (key === "enter" || key === " " || key === "arrowup") startGame();
+    return;
+  }
+  if (dlg.open) {
+    if (key === " " || key === "enter") advanceDialog();
+    if (key === "escape") closeDialog();
+    return;
+  }
+  if (key === "escape" && scene.kind === "room") { exitRoom(); return; }
+  if ((key === "arrowup" || key === "w" || key === "enter") && scene.kind === "street" && currentDoor) { enterRoom(currentDoor.shop); return; }
+  if ((key === "arrowdown" || key === "s") && scene.kind === "room" && inExitZone) { exitRoom(); return; }
+  if (key === " " || key === "enter") {
+    if (scene.kind === "room" && !inExitZone) {
+      if (Math.hypot(player.x - scene.npc.x, player.y - scene.npc.y) < 200) { openDialog(sceneId); return; }
+    }
+  }
+  keys.add(key);
+});
+window.addEventListener("keyup", (e) => { keys.delete(e.key.toLowerCase()); });
+window.addEventListener("blur", () => { keys.clear(); });
+
+cover.addEventListener("pointerdown", (e) => { e.preventDefault(); startGame(); });
+
+function startGame() {
+  if (started) return;
+  started = true;
+  cover.classList.add("hide");
+  loadScene("street");
+  setTimeout(() => toast(COPY.hint, 3400), 500);
+}
+
+/* ---------- 4.11 启动与调试入口 ---------- */
+bg.src = ART.street;
+playerImg.src = ART.char_player;
+applyStageShape();
+placePlayer();
+requestAnimationFrame(loop);
+
+/* 调试入口（正常游玩用不到，只给自己截图 / 自检用）：
+     ?skip=1                              跳过封面并关闭全部动画
+     ?skip=1&anim=1                       跳过封面但保留动画
+     ?skip=1&at=bakery                    直接站到某间店门口（bakery / flower / book / shop）
+     ?skip=1&room=bakery                  直接进屋
+     ?skip=1&room=bakery&dialog=1&full=1  进屋并打开对话、显示完整第一句
+*/
+(function debugBoot(){
+  const q = new URLSearchParams(location.search);
+  if (q.get("skip") === "1") {
+    cover.style.display = "none";
+    if (q.get("anim") !== "1") document.head.insertAdjacentHTML("beforeend", "<style>*{transition:none!important;animation:none!important}</style>");
+    started = true;
+    loadScene("street");
+    const at = q.get("at");
+    if (at && SCENES.street.doors.some(d => d.shop === at)) {
+      const d0 = SCENES.street.doors.find(d => d.shop === at);
+      player.x = d0.tx; player.y = d0.ty; placePlayer();
+    }
+    const room = q.get("room");
+    if (room && SCENES[room] && SCENES[room].kind === "room") {
+      loadScene(room);
+      if (q.get("dialog") === "1") { openDialog(room); if (q.get("full") === "1") { clearInterval(dlg.timer); dlg.typing=false; dialogEl.classList.remove("typing"); dlgText.textContent = dlg.lines[0]; } }
+    }
+    const wk = q.get("walk");
+    if (wk) window.dispatchEvent(new KeyboardEvent("keydown", { key: wk }));
+  }
+})();
+</script>
+</body>
+</html>

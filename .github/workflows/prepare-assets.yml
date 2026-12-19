@@ -1,0 +1,43 @@
+name: 准备美术素材 assets/
+
+# 仅当素材脚本 / 本工作流本身有改动，或手动触发时运行；
+# 生成好的 assets/*.webp 会由机器人账号自动提交回来。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/fetch_assets.py"
+      - ".github/workflows/prepare-assets.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 Pillow
+        run: pip install pillow
+
+      - name: 下载原图并无损转 WebP
+        run: python tools/fetch_assets.py
+
+      - name: 提交素材（若有变化）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain assets)" ]; then
+            git add assets
+            git commit -m "chore: 自动生成美术素材 assets/（无损 WebP）"
+            git push
+          else
+            echo "assets 已是最新，无需提交"
+          fi

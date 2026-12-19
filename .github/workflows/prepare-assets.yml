@@ -15,6 +15,7 @@ permissions:
 jobs:
   prepare-assets:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: 拉取代码
         uses: actions/checkout@v4
@@ -28,7 +29,14 @@ jobs:
         run: pip install pillow
 
       - name: 下载原图并无损转 WebP
-        run: python tools/fetch_assets.py
+        run: |
+          set +e
+          python -u tools/fetch_assets.py 2>&1 | tee fetch.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 6 fetch.log | sed 's/^/::error::/'
+            exit "$rc"
+          fi
 
       - name: 提交素材（若有变化）
         run: |
